@@ -125,6 +125,9 @@
     W.place(H[2].x0 + 1, H[2].y0 + 1, 8); // 아이가 숨은 사물함
     for (const k of [0, 1, 3]) W.place(H[k].x0 + H[k].w - 2, H[k].y0 + 1, 9); // 마지막 날 쪽지를 넣을 상자
     W.place(H[4].x0 + 2, H[4].y0 + 1, 27); W.place(H[4].x0 + 7, H[4].y0 + 1, 30);
+    // 지금의 폐허 마을과 같은 자리에: 우물 · 표지석 · 집마다 마당 울타리 (이때는 멀쩡함)
+    W.place(C - 3, C - 2, 38); W.place(C + 3, C + 15, 36);
+    for (const h of H) { const fy = h.y0 + h.h + 2, gx = h.x0 + (h.w >> 1); for (let x = h.x0 - 1; x <= h.x0 + h.w; x++) if (x !== gx && x !== gx + 1 && !W.ot(x, fy)) W.place(x, fy, 37); for (let y = h.y0 + h.h; y < fy; y++) for (const x of [h.x0 - 1, h.x0 + h.w]) if (!W.ot(x, y)) W.place(x, y, 37); }
     W.chunks.clear();
   }
 

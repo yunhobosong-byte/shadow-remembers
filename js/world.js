@@ -4,10 +4,10 @@
 // =====================================================================
 (function () {
   'use strict';
-  const N = 65536, TS = G.TS, CS = 32, HOME = N / 2, RC = 28; // N: 사실상 끝없음 (한쪽으로 3만 칸) · CS: 데이터 덩어리 · RC: 폐허 격자
+  const N = 65536, TS = G.TS, CS = 32, HOME = N / 2, RC = 28, MY0 = 49152; // MY0: 이 줄부터 남쪽은 땅속 갱도 (무월 광업소 안 · 끝없음) // N: 사실상 끝없음 (한쪽으로 3만 칸) · CS: 데이터 덩어리 · RC: 폐허 격자
   // 바닥
-  const GR = { grass: 0, dirt: 1, floor: 2, water: 3, sand: 4, dune: 5, snow: 6, ice: 7 };
-  const GNAME = ['grass', 'dirt', 'floor', 'water', 'sand', 'dune', 'snow', 'ice'];
+  const GR = { grass: 0, dirt: 1, floor: 2, water: 3, sand: 4, dune: 5, snow: 6, ice: 7, tile: 8, conc: 9, void: 10, asph: 11 };
+  const GNAME = ['grass', 'dirt', 'floor', 'water', 'sand', 'dune', 'snow', 'ice', 'tile', 'conc', 'void', 'asph'];
   const BIOME = ['숲', '사막', '설원'];
   // 사물 정의: solid = 못 지나감, hide = 숨을 수 있음, hp = 캐는 횟수, drop = 얻는 것, light = 빛(칸), built = 지은 것
   const O = {
@@ -41,15 +41,54 @@
     35: { id: 'block', name: '관리청 트럭 잔해', solid: true, inspect: true },       // 큰 사물(트럭)이 차지하는 옆 칸 (그리지 않음)
     36: { id: 'sign', name: '마을 표지석', solid: true, inspect: true },
     37: { id: 'fence', name: '부서진 울타리', solid: true, hp: 2, drop: { wood: 1 }, tool: '뜯어내기' },
-    38: { id: 'well', name: '마른 우물', solid: true, inspect: true }
+    38: { id: 'well', name: '마른 우물', solid: true, inspect: true },
+    // 무월 광업소 (폐광산): 갱도 벽 · 광맥 · 화약 상자 · 광차 · 레일 · 갱목 · 안내판
+    39: { id: 'minewall', name: '갱도 암벽', solid: true, wallish: true, pick: true, hp: 3, drop: { stone: 2 }, tool: '곡괭이질' },
+    40: { id: 'coal', name: '석탄 광맥', solid: true, wallish: true, pick: true, hp: 3, drop: { coal: 2 }, tool: '곡괭이질' },
+    41: { id: 'iron', name: '철광석 광맥', solid: true, wallish: true, pick: true, hp: 4, drop: { iron: 2 }, tool: '곡괭이질' },
+    42: { id: 'copper', name: '구리 광맥', solid: true, wallish: true, pick: true, hp: 4, drop: { copper: 2 }, tool: '곡괭이질' },
+    43: { id: 'sulfur', name: '유황 광맥', solid: true, wallish: true, pick: true, hp: 3, drop: { sulfur: 2 }, tool: '곡괭이질' },
+    44: { id: 'silver', name: '은 광맥', solid: true, wallish: true, pick: true, hp: 5, drop: { silver: 1 }, tool: '곡괭이질' },
+    45: { id: 'gold', name: '금 광맥', solid: true, wallish: true, pick: true, hp: 6, drop: { gold: 1 }, tool: '곡괭이질' },
+    46: { id: 'powder', name: '화약 상자', solid: true, hp: 1, drop: { powder: 2 }, tool: '열어 보기' },
+    47: { id: 'cart', name: '버려진 광차', solid: true, hp: 2, drop: { iron: 1, scrap: 2 }, tool: '뜯어내기' },
+    48: { id: 'rail', name: '녹슨 레일' },
+    49: { id: 'beam', name: '갱목', solid: true, wallish: true },
+    50: { id: 'minesign', name: '광업소 안내판', solid: true, inspect: true },
+    // 제4장 격리동 (관리청 지하): 벽 · 유리창 · 카드 문 · 환기구 · 단말기 · 정비 작업대 · 침대 · 서가 · 책상 · 계단 · 운반 카트
+    51: { id: 'fwall', name: '콘크리트 벽', solid: true, wallish: true },
+    52: { id: 'glass', name: '강화 유리', solid: true },
+    53: { id: 'sdoor', name: '철문', solid: true, sdoor: true },
+    54: { id: 'vent', name: '환기구' },
+    55: { id: 'term', name: '단말기', solid: true },
+    56: { id: 'fbench', name: '정비 작업대', solid: true },
+    57: { id: 'fbed', name: '격리실 침대', solid: true },
+    58: { id: 'fshelf', name: '서가', solid: true, wallish: true },
+    59: { id: 'fdesk', name: '책상', solid: true },
+    60: { id: 'stairs', name: '계단' },
+    61: { id: 'fblock', name: '', solid: true },
+    62: { id: 'fcart', name: '시신 운반 카트', solid: true, hide: true },
+    63: { id: 'fill', name: '', solid: true, wallish: true },
+    64: { id: 'monitors', name: '모니터 벽', solid: true, wallish: true },
+    65: { id: 'fcrate', name: '보급 상자', solid: true },
+    66: { id: 'flocker', name: '철제 사물함', solid: true, hide: true },
+    67: { id: 'urn', name: '유골함 선반', solid: true, wallish: true },
+    68: { id: 'car', name: '버려진 차', solid: true },
+    69: { id: 'pole', name: '확성기 전봇대', solid: true },
+    70: { id: 'bench2', name: '벤치', solid: true },
+    71: { id: 'portal', name: '무월 광업소 갱구', solid: true, inspect: true },
+    72: { id: 'shaft', name: '갱구 (밖으로)', solid: true, inspect: true },
+    73: { id: 'ycart', name: '노란 인차', solid: true, hp: 2, drop: { iron: 1, scrap: 2 }, tool: '뜯어내기' }
   };
   const BUILD_ID = {}; for (const k in O) BUILD_ID[O[k].id] = +k;
 
-  const W = G.world = { N, GR, O, BUILD_ID, BIOME };
+  const W = G.world = { N, GR, O, BUILD_ID, BIOME, MY0 };
+  W.cave = { x: HOME, y: MY0 + 24 }; // 갱도 안 입구 (여기로 들어오고, 여기서 나감)
 
   W.generate = function (seed, noVillage) {
     W.seed = seed; W.cells = new Map(); W.data = new Map(); W.chunks = new Map(); W.ruins = []; W.ruinCache = new Map(); W.pending = null;
     W.village = null; if (!noVillage) buildVillage(); // 칸을 만들기 전에 마을 자리부터 정함
+    W.mine = null; if (!noVillage) buildMine();
     const c = HOME;
     W.homeRuin = buildRuin(c - 3, c - 3, 7, 6, null, true); W.ruins.push(W.homeRuin);
     // 시작 오두막 (가운데): 모닥불 · 침대 · 상자 · 작업대
@@ -62,6 +101,7 @@
   };
   // 지형 종류: 아주 큰 노이즈로 숲 / 사막 / 설원. 시작 오두막 근처는 늘 숲
   W.biome = function (x, y) {
+    if (y >= MY0) return 0; // 땅속
     const s = W.seed, dh = Math.hypot(x - HOME, y - HOME);
     // 좌표를 노이즈로 비틀어서 경계가 반듯한 직선이 아니라 구불구불하게
     const wx = x + (G.fbm(x / 45, y / 45, s + 221) - 0.5) * 80, wy = y + (G.fbm(x / 45, y / 45, s + 231) - 0.5) * 80;
@@ -97,6 +137,7 @@
   // 32×32칸 하나 만들기
   function genCell(cx, cy, key) {
     const x0 = cx * CS, y0 = cy * CS, s = W.seed, g = new Uint8Array(CS * CS), o = new Uint8Array(CS * CS);
+    if (y0 >= MY0) return finishCell(genCave(x0, y0, g, o), key);
     const PW = CS + 2, PH = CS + 1, B = new Uint8Array(PW * PH), GG = new Uint8Array(PW * PH), TC = new Uint8Array(PW * PH);
     for (let j = 0; j < PH; j++) for (let i = 0; i < PW; i++) { const x = x0 - 1 + i, y = y0 - 1 + j, b = W.biome(x, y), gr = groundAt(x, y, b), k = j * PW + i; B[k] = b; GG[k] = gr; TC[k] = treeCand(x, y, b, gr) ? 1 : 0; }
     for (let ly = 0; ly < CS; ly++) for (let lx = 0; lx < CS; lx++) {
@@ -121,10 +162,59 @@
       for (const [ti, v] of W.village.tiles) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; o[(ty - y0) * CS + tx - x0] = v; }
       for (const [ti, v] of W.village.gnd) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; g[(ty - y0) * CS + tx - x0] = v; }
     }
-    const cell = { g, o, base: o.slice() };
+    const M = W.mine;
+    if (M && x0 + CS > M.x0 - 14 && x0 < M.x0 + M.w + 14 && y0 + CS > M.y0 - 14 && y0 < M.y0 + M.h + 14) {
+      for (const [ti, v] of M.tiles) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; o[(ty - y0) * CS + tx - x0] = v; }
+      for (const [ti, v] of M.gnd) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; g[(ty - y0) * CS + tx - x0] = v; }
+    }
+    return finishCell({ g, o }, key);
+  }
+  function finishCell(cell, key) {
+    cell.base = cell.o.slice();
     const pe = W.pending && W.pending.get(key); // 불러온 저장에서 바뀐 칸
-    if (pe) { for (let k = 0; k < pe.length; k += 2) o[pe[k]] = pe[k + 1]; W.pending.delete(key); }
+    if (pe) { for (let k = 0; k < pe.length; k += 2) cell.o[pe[k]] = pe[k + 1]; W.pending.delete(key); }
     return cell;
+  }
+  // ---------------- 땅속 갱도 (끝없이): 구불구불한 굴 + 군데군데 넓은 막장. 깊이(입구에서 먼 정도)에 따라 귀한 광맥 ----------------
+  const caveOpen = (x, y) => {
+    const s = W.seed, C = W.cave;
+    if (y < MY0 + 3) return false;
+    const dc = Math.hypot(x - C.x, (y - C.y - 3) * 1.2); if (dc < 5.2) return true; // 입구 방
+    if (Math.abs(x - C.x) <= 1 && y > C.y && y < C.y + 16) return true; // 입구에서 남쪽으로 뻗은 본갱도
+    const a = G.fbm(x / 17, y / 17, s + 701), b = G.fbm(x / 10, y / 10, s + 733);
+    if (Math.abs(a - 0.5) < 0.042) return true;
+    if (Math.abs(b - 0.5) < 0.03 && G.fbm(x / 40, y / 40, s + 741) > 0.46) return true;
+    return G.fbm(x / 8, y / 8, s + 751) > 0.7;
+  };
+  function genCave(x0, y0, g, o) {
+    const s = W.seed, C = W.cave, P = CS + 2, open = new Uint8Array(P * P);
+    for (let j = 0; j < P; j++) for (let i = 0; i < P; i++) open[j * P + i] = caveOpen(x0 - 1 + i, y0 - 1 + j) ? 1 : 0;
+    for (let ly = 0; ly < CS; ly++) for (let lx = 0; lx < CS; lx++) {
+      const x = x0 + lx, y = y0 + ly, li = ly * CS + lx, pi = (ly + 1) * P + lx + 1;
+      g[li] = GR.dirt;
+      const h = G.hash(x, y, s + 771), dep = Math.hypot(x - C.x, y - C.y);
+      if (open[pi]) { // 바닥: 드문드문 화약 상자 · 광차 · 고철 · 기름통 · 사물함
+        if (dep < 6) continue;
+        if (h < 0.004) o[li] = 46; else if (h < 0.0055) o[li] = 47; else if (h < 0.011) o[li] = 5; else if (h < 0.014) o[li] = 6; else if (h < 0.0148) o[li] = 8;
+        continue;
+      }
+      let v = 39;
+      const edge = open[pi - 1] || open[pi + 1] || open[pi - P] || open[pi + P];
+      if (edge) {
+        const vein = G.fbm(x / 6, y / 6, s + 781), q = G.hash(x, y, s + 791), d = G.clamp(dep / 160, 0, 1);
+        if (vein > 0.6 || q < 0.1) {
+          const t = G.hash(Math.floor(x / 4), Math.floor(y / 4), s + 797); // 광맥 한 덩이는 같은 종류
+          const gold = 0.02 + 0.1 * d * d, silver = 0.04 + 0.12 * d, sulfur = 0.12, copper = 0.18;
+          v = t < gold ? 45 : t < gold + silver ? 44 : t < gold + silver + sulfur ? 43 : t < gold + silver + sulfur + copper ? 42 : t < 0.72 ? 41 : 40;
+          if (vein <= 0.6 && q > 0.05) v = 39;
+        } else if (h > 0.985) v = 49; // 갱목
+      }
+      o[li] = v;
+    }
+    // 입구: 밖으로 나가는 갱구 + 본갱도 레일
+    if (C.x >= x0 && C.x < x0 + CS && C.y >= y0 && C.y < y0 + CS) o[(C.y - y0) * CS + C.x - x0] = 72;
+    for (let y = C.y + 2; y < C.y + 15; y++) if (C.x >= x0 && C.x < x0 + CS && y >= y0 && y < y0 + CS) o[(y - y0) * CS + C.x - x0] = 48;
+    return { g, o };
   }
   // 무월리: 오두막 동쪽의 버려진 마을 (회상 속 마을과 같은 배치 — 집 다섯 채 · 광장 · 게시판 · 남쪽 길 끝의 트럭)
   function buildVillage() {
@@ -163,10 +253,30 @@
     tiles.set(W.idx(H[4].x0 + 2, H[4].y0 + 2), 9);
     // 게시판 · 표지석 · 트럭 잔해
     setT(cx + 4, cy + 4, 34); setT(cx + 3, cy + 15, 36);
-    const tx = cx + 4, ty = cy + 27; setT(tx, ty, 33); for (const ax of [-1, 1]) setT(tx + ax, ty, 35);
+    const tx = cx + 4, ty = cy + 33; setT(tx, ty, 33); // 회상 속에서 대원들이 트럭을 세운 자리 그대로 for (const ax of [-1, 1]) setT(tx + ax, ty, 35);
     V.truck = { x: tx, y: ty };
     for (const R of H) W.ruins.push(R);
   }
+
+  // 무월 광업소: 오두막 서쪽 산자락의 폐광산. 밖에서는 바위산과 갱도 입구만 보이고, 들어가면 산이 걷힘
+  // 갱도는 입구(남쪽)에서 북쪽으로 난 본갱도 + 좌우 곁갱도 + 막장(둥근 방). 깊이 들어갈수록 은 · 금
+  function buildMine() {
+    const ex = HOME - 40, ey = HOME + 6, tiles = new Map(), gnd = new Map(), key = (x, y) => y * N + x;
+    const M = W.mine = { x0: ex - 10, y0: ey - 8, w: 21, h: 20, cx: ex, cy: ey, tiles, gnd, entrance: { x: ex, y: ey } };
+    // 마당: 나무 · 바위를 걷고 흙바닥
+    for (let y = ey - 7; y <= ey + 10; y++) for (let x = ex - 9; x <= ex + 9; x++) { const e = ((x - ex) / 9.5) ** 2 + ((y - ey - 1) / 9.5) ** 2; if (e > 1) continue; tiles.set(key(x, y), 0); if (y >= ey) gnd.set(key(x, y), G.hash(x, y, W.seed + 5) < 0.75 ? GR.dirt : GR.grass); }
+    // 갱구 정면(7칸) 뒤쪽은 산: 보이지 않는 벽으로 막음, 가운데 아래가 입구
+    for (let y = ey - 3; y <= ey; y++) for (let x = ex - 3; x <= ex + 3; x++) tiles.set(key(x, y), 61);
+    tiles.set(key(ex, ey), 71);
+    for (const [x, y] of [[ex - 6, ey - 4], [ex + 6, ey - 3], [ex - 5, ey - 6], [ex + 5, ey - 6], [ex - 7, ey - 1]]) tiles.set(key(x, y), 2); // 산자락 바위
+    // 레일 두 줄: 가운데는 갱구로, 오른쪽엔 노란 인차가 줄지어 섬
+    for (let y = ey + 1; y <= ey + 9; y++) tiles.set(key(ex, y), 48);
+    for (let y = ey + 1; y <= ey + 8; y++) tiles.set(key(ex + 2, y), 48);
+    for (const y of [ey + 2, ey + 3, ey + 4]) tiles.set(key(ex + 2, y), 73);
+    tiles.set(key(ex - 3, ey + 2), 50); // 광업소 안내판
+    tiles.set(key(ex - 2, ey + 4), 5); tiles.set(key(ex + 4, ey + 6), 6); // 고철 · 기름통
+  }
+  W.inMine = (x, y) => y >= MY0;
   W.inVillage = (x, y) => W.village && ((x - W.village.cx) / 24) ** 2 + ((y - W.village.cy - 4) / 30) ** 2 < 1;
   // 폐허: 28×28칸 격자마다 하나 있을 수도 (항상 같은 자리)
   function ruinAt(rx, ry) {
@@ -174,7 +284,7 @@
     let R = null; const r = G.rng((G.hash(rx, ry, W.seed + 333) * 4294967296) >>> 0);
     if (r() < 0.55) {
       const w = 6 + ((r() * 7) | 0), h = 5 + ((r() * 6) | 0), x0 = rx * RC + 1 + ((r() * (RC - w - 2)) | 0), y0 = ry * RC + 1 + ((r() * (RC - h - 2)) | 0);
-      if (Math.hypot(x0 + w / 2 - HOME, y0 + h / 2 - HOME) > 20 && !(W.village && Math.hypot(x0 + w / 2 - W.village.cx, y0 + h / 2 - W.village.cy - 4) < 40)) {
+      if (Math.hypot(x0 + w / 2 - HOME, y0 + h / 2 - HOME) > 20 && !(W.village && Math.hypot(x0 + w / 2 - W.village.cx, y0 + h / 2 - W.village.cy - 4) < 40) && !(W.mine && Math.hypot(x0 + w / 2 - W.mine.cx, y0 + h / 2 - W.mine.cy) < 36)) {
         let wet = 0; for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const gg = groundAt(x, y, W.biome(x, y)); if (gg === GR.water || gg === GR.ice) wet++; }
         if (wet <= 3) R = buildRuin(x0, y0, w, h, r, false);
       }
@@ -214,6 +324,7 @@
     if (W.ground_(x, y) === GR.water) return true;
     const d = O[W.ot(x, y)];
     if (!d) return false;
+    if (d.sdoor) return !(W.data.get(i) || {}).open; // 격리동 철문: 열려 있을 때만 지나감 (사람도 그것도)
     if (d.door) return who !== 'player' && !(W.data.get(i) || {}).open;
     return !!d.solid;
   };
@@ -329,7 +440,7 @@
       const gx = cx * CH + tx, gy = cy * CH + ty, gt = W.ground_(gx, gy);
       // 나무 밑: 낙엽 · 잔가지 · 솔잎
       // 사막 · 설원 장식
-      if ((gt === GR.dune || gt === GR.snow) && !W.ot(gx, gy) && G.decor !== false) {
+      if ((gt === GR.dune || gt === GR.snow) && !W.ot(gx, gy) && G.decor !== false && gy < MY0) {
         const D = G.spr.decor, sd = W.seed || 0, dens = G.fbm(gx / 5, gy / 5, sd + 101);
         const put = (ds, k, flip) => { const X = tx * RS + ((G.hash(gx, gy, 32 + k * 9) * (RS - ds.width + 4)) | 0) - 2, Y = ty * RS + ((G.hash(gx, gy, 33 + k * 9) * (RS - ds.height + 4)) | 0) - 2; if (flip) { x.save(); x.translate(X * 2 + ds.width, 0); x.scale(-1, 1); x.drawImage(ds, X, Y); x.restore(); } else x.drawImage(ds, X, Y); };
         const n = dens > 0.6 ? 2 : G.hash(gx, gy, 59) < 0.45 ? 1 : 0;
@@ -357,7 +468,7 @@
         }
       }
       // 땅 장식: 지역마다 밀도가 다름 (무성한 풀숲 · 맨땅 · 한 가지 색 꽃밭이 뭉쳐 나옴)
-      if ((gt === GR.grass || gt === GR.dirt) && !W.ot(gx, gy) && G.decor !== false) {
+      if ((gt === GR.grass || gt === GR.dirt) && !W.ot(gx, gy) && G.decor !== false && gy < MY0) {
         const D = G.spr.decor, sd = W.seed || 0;
         const dens = G.fbm(gx / 5, gy / 5, sd + 101), flowerF = G.fbm(gx / 7, gy / 7, sd + 111), flowerCol = Math.floor(G.hash(Math.floor(gx / 9), Math.floor(gy / 9), sd + 7) * 3);
         const n = gt === GR.dirt ? (dens > 0.55 ? 2 : 1) : dens > 0.62 ? 4 : dens > 0.5 ? 2 : dens > 0.4 ? 1 : (G.hash(gx, gy, 59) < 0.4 ? 1 : 0);
@@ -468,8 +579,17 @@
       case 'campfire': s = dt.fuel > 0 ? S.campfire[fr] : S.campfire[0]; break;
       case 'lamp': s = S.lamp[dt.fuel > 0 ? 1 : 0]; break; case 'uvlamp': s = S.lamp[dt.fuel > 0 ? 1 : 0]; break;
       case 'trap': s = S.trap[dt.shut ? 1 : 0]; break; case 'lure': s = S.lure[dt.on > 0 && fr ? 1 : 0]; break;
-      case 'fence': s = S.fence[v % 2]; break; case 'well': s = S.well; break;
+      case 'fence': s = G.game && G.game.memory ? S.fenceNew : S.fence[v % 2]; break; case 'well': s = G.game && G.game.memory ? S.wellNew : S.well; break; // 회상 속에서는 멀쩡한 모습
+      case 'minewall': s = S.mineWall[v % 3]; break; case 'beam': s = S.beam; break; case 'rail': s = S.rail; break;
+      case 'coal': case 'iron': case 'copper': case 'sulfur': case 'silver': case 'gold': s = S.ore[d.id][v % 2]; break;
+      case 'powder': s = S.powderCrate; break; case 'cart': s = S.cart; break; case 'minesign': s = S.mineSign; break;
       case 'truck': s = S.truckWreck; break; case 'board': s = S.boardTorn; break; case 'sign': s = S.villageSign; break;
+      case 'fwall': s = S.fwall[v % 3]; break; case 'glass': s = S.glass; break; case 'vent': s = S.vent; break;
+      case 'sdoor': { s = S.sdoor[dt.open ? 1 : 0]; break; }
+      case 'term': s = S.term[(Math.floor(t * 2 + i) % 7) ? 0 : 1]; break; case 'fbench': s = S.fbench; break; case 'fbed': s = S.fbed; break;
+      case 'fshelf': s = S.fshelf[v % 2]; break; case 'fdesk': s = S.fdesk; break; case 'stairs': s = S.stairs; break; case 'fcart': s = S.fcart; break;
+      case 'monitors': s = S.monitors[(Math.floor(t * 3 + i) % 11) ? 0 : 1]; break; case 'fcrate': s = S.fcrate; break; case 'flocker': s = S.flocker; break;
+      case 'portal': s = S.portal; break; case 'shaft': s = S.shaft; break; case 'ycart': s = S.ycart; break; case 'urn': s = S.urn; break; case 'car': s = S.car[v % 2]; break; case 'pole': s = S.pole; break; case 'bench2': s = S.bench2; break;
       case 'bench': s = S.bench; break; case 'lab': s = S.lab; break; case 'bed': s = S.bed; break; case 'chest': s = S.chest; break; case 'cage': s = S.cage; break;
     }
     if (!s) return;
@@ -489,6 +609,7 @@
     if (flip) { ctx.save(); ctx.translate(sx * 2 + s.width, 0); ctx.scale(-1, 1); ctx.drawImage(s, sx, sy); ctx.restore(); }
     else ctx.drawImage(s, sx, sy);
     if (fade) ctx.globalAlpha = 1;
+    if (d.id === 'sdoor' && !dt.open && dt.card) { const CC = { white: '#e8ecf0', blue: '#4a8ae0', red: '#d84040', black: '#2a2a30', cell: '#c8a040' }; ctx.fillStyle = CC[dt.card] || '#888'; ctx.fillRect(sx + 3, sy + 13, s.width - 6, 2); ctx.fillStyle = dt.lit ? '#60e070' : '#e05040'; ctx.fillRect(sx + s.width - 5, sy + 18, 2, 2); }
     if (d.id === 'uvlamp' && dt.fuel > 0) { ctx.fillStyle = '#b48aff'; ctx.fillRect(sx + 4, sy + 3, 8, 9); ctx.fillStyle = '#e8d8ff'; ctx.fillRect(sx + 5, sy + 4, 2, 6); }
     // 부서지는 중인 벽: 금
     if (d.built && d.bhp && dt.hp < d.bhp * 0.6) { ctx.fillStyle = 'rgba(0,0,0,0.6)'; for (let k = 0; k < 7; k++) { ctx.fillRect(sx + 6 + (k % 2), sy + 10 + k * 2, 1, 2); ctx.fillRect(sx + 15 - (k % 2), sy + 14 + k * 2, 1, 2); } }
@@ -497,6 +618,7 @@
   // ---------------- 지붕: 건물 밖에서는 덮여 있고, 들어가면 걷힘 ----------------
   function roofCanvas(R) {
     if (R._roof) return R._roof;
+    if (R.mine) return (R._roof = G.spr.mineHill(R.w * G.RS + 6, R.h * G.RS - Math.round(G.RS * 0.45), R.entrance.x - R.x0, R.seedR || 7));
     const RS = G.RS, w = R.w * RS + 6, h = R.h * RS - Math.round(RS * 0.45), c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d'), r = G.rng((R.x0 * 73856093) ^ (R.y0 * 19349663));
     const base = R.home ? '#5a2e22' : G.pick(r, ['#3a3540', '#40372f', '#363b3a']);

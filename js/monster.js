@@ -42,7 +42,7 @@
     const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1; let e = dx + dy, n = 0;
     let trees = 0;
     while (!(x0 === x1 && y0 === y1) && n++ < 80) {
-      const d = W.def(x0, y0); if (d && (d.wallish || d.id === 'rock' || (d.door && !(W.data.get(W.idx(x0, y0)) || {}).open))) return false;
+      const d = W.def(x0, y0); if (d && (d.wallish || d.id === 'rock' || ((d.door || d.sdoor) && !(W.data.get(W.idx(x0, y0)) || {}).open))) return false;
       if (d && (d.id === 'tree' || d.id === 'cactus') && ++trees >= 3) return false; // 나무 한두 그루 사이로는 보임
       const e2 = 2 * e; if (e2 >= dy) { e += dy; x0 += sx; } if (e2 <= dx) { e += dx; y0 += sy; }
     }

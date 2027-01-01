@@ -123,6 +123,11 @@
     kang: { f: 118, sp: 0.11, fm: [560, 1350], q: 5, vol: 0.09, jit: 0.3 },  // 공병: 거칠고 툭툭
     doyun: { f: 140, sp: 0.1, fm: [600, 1500], q: 6, vol: 0.08, jit: 0.2 },  // 막내: 가볍게
     kid: { f: 320, sp: 0.1, fm: [900, 2300], q: 8, vol: 0.06, jit: 0.3 },    // 아이: 높고 떨림
+    chief: { f: 104, sp: 0.13, fm: [480, 1150], q: 5, vol: 0.09, jit: 0.08 }, // 청소부 반장: 낮고 딱딱함
+    cleaner: { f: 122, sp: 0.1, fm: [420, 980], q: 3, vol: 0.08, jit: 0.1 },  // 청소부: 방독면 속 먹먹한 소리
+    res: { f: 170, sp: 0.11, fm: [620, 1600], q: 6, vol: 0.07, jit: 0.15 },   // 연구원
+    spk: { f: 196, sp: 0.12, fm: [800, 1900], q: 9, vol: 0.06, jit: 0.18 },   // 스피커 너머 목소리 (가늘고 지직거림)
+    radio: { f: 100, sp: 0.15, fm: [700, 1500], q: 9, vol: 0.07, jit: 0.12 }  // 무전 속 대장
   };
   A.murmur = function (who, len) {
     if (!C || !A.on) return; const v = VOICE[who]; if (!v) return;
@@ -223,6 +228,22 @@
       case 'crawl': for (let i = 0; i < 3; i++) noise(0.04, 1800 + Math.random() * 800, 5, 0.15 * v, 'bandpass', pan, i * 0.06); break;
       case 'eat': noise(0.1, 800, 2, 0.25); noise(0.1, 800, 2, 0.2, 'bandpass', 0, 0.15); break;
       case 'ui': tone(880, 880, 0.05, 0.08, 'square'); break;
+      // ---- 제4장 격리동 ----
+      case 'heli': for (let i = 0; i < 14; i++) { noise(0.09, 140, 1.2, 0.5 * v, 'lowpass', pan, i * 0.11); tone(62, 48, 0.08, 0.22 * v, 'sine', pan, i * 0.11); } swell(1.6, 900, 0.7, 0.08 * v, 'bandpass'); break; // 헬기 회전날개 (약 1.5초)
+      case 'alarm': for (let i = 0; i < 3; i++) { tone(880, 660, 0.32, 0.12 * v, 'square', pan, i * 0.42); tone(440, 330, 0.32, 0.05 * v, 'sawtooth', pan, i * 0.42); } break; // 경보
+      case 'powerdown': tone(240, 38, 1.6, 0.25, 'sawtooth'); tone(120, 24, 1.8, 0.3, 'sine'); noise(0.5, 1800, 1, 0.2, 'bandpass'); noise(0.25, 90, 1, 0.5, 'lowpass', 0, 1.2); break; // 전원이 끊기며 가라앉는 소리 + 쿵
+      case 'poweron': noise(0.06, 2400, 2, 0.35, 'bandpass'); for (let i = 0; i < 5; i++) { noise(0.04, 3000, 5, 0.18, 'bandpass', 0, 0.12 + i * rnd(0.05, 0.12)); tone(120, 120, 0.05, 0.08, 'square', 0, 0.12 + i * 0.09); } tone(60, 60, 1.4, 0.06, 'sawtooth', 0, 0.6); break; // 형광등이 탁탁 켜짐 + 웅
+      case 'warn': for (let i = 0; i < 2; i++) tone(620, 620, 0.18, 0.09, 'square', 0, i * 0.3); break; // 소등 경고음
+      case 'door': noise(0.35, 700, 0.8, 0.3 * v, 'bandpass', pan); tone(220, 160, 0.3, 0.12 * v, 'sawtooth', pan); noise(0.06, 180, 1, 0.5 * v, 'lowpass', pan, 0.32); break; // 철문이 미끄러져 열림
+      case 'lock': tone(1200, 1200, 0.06, 0.08 * v, 'square', pan); tone(700, 700, 0.1, 0.08 * v, 'square', pan, 0.08); break; // 카드 인식 실패 · 잠김
+      case 'card': tone(1500, 1500, 0.06, 0.08 * v, 'square', pan); tone(2000, 2000, 0.08, 0.07 * v, 'square', pan, 0.07); break; // 카드 인식
+      case 'static': swell(0.9, 2400, 0.4, 0.18, 'bandpass', 0, 1200); for (let i = 0; i < 5; i++) noise(0.03, rnd(1500, 5000), 3, 0.2, 'bandpass', 0, rnd(0, 0.8)); break; // 무전 · 스피커 잡음
+      case 'shot': noise(0.08, 1200, 0.6, 0.9 * v, 'bandpass', pan); noise(0.4, 200, 1, 0.6 * v, 'lowpass', pan); tone(160, 60, 0.2, 0.3 * v, 'square', pan); break; // 마취총
+      case 'glass': for (let i = 0; i < 16; i++) { clank(rnd(0, 0.5), rnd(1800, 5200), rnd(0.02, 0.06) * v); noise(0.02, rnd(4000, 9000), 4, 0.3 * v, 'bandpass', pan, rnd(0, 0.6)); } noise(0.5, 300, 1, 0.5 * v, 'lowpass', pan); break; // 유리 깨짐
+      case 'lift': tone(90, 96, 2.5, 0.12, 'sawtooth'); noise(2.5, 250, 1, 0.08, 'lowpass'); tone(880, 880, 0.2, 0.06, 'sine', 0, 2.4); break; // 화물 승강기
+      case 'vent': for (let i = 0; i < 6; i++) { noise(0.05, rnd(500, 900), 3, 0.25, 'bandpass', 0, i * 0.13); clank(i * 0.13, rnd(300, 500), 0.03); } break; // 환기구를 기어감
+      case 'bang2': noise(0.3, 1200, 0.5, 0.9, 'bandpass'); tone(2800, 2200, 0.8, 0.12, 'sine'); noise(1.2, 5000, 0.5, 0.2, 'highpass', 0, 0.05); break; // 섬광탄
+      case 'suspect': tone(520, 780, 0.18, 0.08 * v, 'triangle', pan); break; // 청소부가 뭔가 눈치챔
       case 'stinger': noise(1.1, 2600, 0.6, 0.8, 'bandpass'); tone(1400, 380, 1.0, 0.35, 'sawtooth'); tone(980, 260, 1.1, 0.25, 'square'); noise(0.6, 120, 0.8, 0.7, 'lowpass'); break; // 날카로운 비명
       case 'whisper': for (let i = 0; i < 5; i++) noise(0.18 + Math.random() * 0.2, 900 + Math.random() * 1600, 6, 0.09 * v, 'bandpass', pan, i * 0.22); break; // 알아들을 수 없는 속삭임
       case 'click': case 'twitch': for (let i = 0; i < 4; i++) noise(0.025, 3200 + Math.random() * 1500, 6, 0.3 * v, 'bandpass', pan, i * (0.05 + Math.random() * 0.06)); break; // 뼈 꺾이는 소리
