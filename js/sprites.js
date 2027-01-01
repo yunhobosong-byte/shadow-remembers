@@ -203,18 +203,135 @@
   function fork(v) { return grow(661 + v * 29, { pal: v ? LEAF.deep : LEAF.oak, forks: true, size: 1.05, trunkH: 32, trunkW: 8 }); }
   S.trees = { oak: [0, 1, 2, 3, 4].map(tree), pine: [0, 1, 2].map(pine), birch: [0, 1].map(birch), dead: [0, 1].map(dead), bent: [0, 1, 2, 3].map(bent), broken: [0, 1].map(broken), fork: [0, 1].map(fork) };
   S.tree = S.trees.oak;
-  S.rock = [0, 1, 2, 3, 4, 5].map((v) => {
-    const { c, x } = cv(28, 30), r = G.rng(71 + v), base = ['#5a5862', '#5e5a54', '#55585e', '#5a5862', '#625e58', '#585a60'][v];
-    const shadow = (w) => rect(x, 14 - w / 2, 27, w, 2, 'rgba(0,0,0,0.35)');
-    if (v === 0) { shadow(20); blob(x, 14, 20, 10, 7.5, base, r, 0.08); blob(x, 10, 17, 4, 3, hx(base, 1.15), r, 0.1); } // 둥근 바위
-    if (v === 1) { shadow(14); blob(x, 14, 16, 6.5, 11, base, r, 0.1); for (let Y = 8; Y < 24; Y += 3) px(x, 15, Y, sh(base, 0.5)); } // 우뚝 선 바위
-    if (v === 2) { shadow(24); blob(x, 14, 22, 12, 5, base, r, 0.06); rect(x, 5, 19, 18, 2, sh(base, 1.25)); } // 납작한 넓은 돌
-    if (v === 3) { shadow(22); blob(x, 9, 22, 6, 4.5, base, r, 0.1); blob(x, 19, 23, 5, 3.5, hx(base, 0.95), r, 0.1); blob(x, 14, 18, 5, 4, hx(base, 1.05), r, 0.1); } // 돌무더기
-    if (v === 4) { shadow(20); blob(x, 9, 19, 6, 8, base, r, 0.1); blob(x, 19, 19, 6, 8, hx(base, 0.9), r, 0.1); for (let Y = 12; Y < 27; Y++) px(x, 14 + (Y % 2), Y, '#151418'); } // 쪼개진 바위
-    if (v === 5) { shadow(20); blob(x, 14, 19, 10, 8, base, r, 0.08); for (let i = 0; i < 40; i++) { const X = 5 + r() * 18, Y = 11 + r() * 5; px(x, X, Y, r() < 0.5 ? '#3f6a3a' : '#2f5530'); } } // 이끼 낀 바위
-    for (let i = 0; i < 5; i++) px(x, 7 + r() * 14, 16 + r() * 8, sh(base, 0.5)); // 금
+  // ---------------- 바위 (높이맵 → 빛 방향 음영 → 면/층/이끼 장식) ----------------
+  function rockArt(W, H, seed, o) {
+    const { c, x } = cv(W, H), r = G.rng(seed), N = W * H, m = new Uint8Array(N);
+    o.shape(m, W, H, r);
+    // 바닥 그림자 (바위 아래로 살짝 비침)
+    let minX = W, maxX = 0, maxY = 0, minY = H;
+    for (let i = 0; i < N; i++) if (m[i]) { const X = i % W, Y = (i / W) | 0; minX = Math.min(minX, X); maxX = Math.max(maxX, X); maxY = Math.max(maxY, Y); minY = Math.min(minY, Y); }
+    const scx = (minX + maxX) / 2 + 1, srx = (maxX - minX) / 2 + 2;
+    for (let Y = maxY - 3; Y < Math.min(H, maxY + 3); Y++) for (let X = 0; X < W; X++) { const e = ((X - scx) / srx) ** 2 + ((Y - maxY) / 2.6) ** 2; if (e < 1 && !m[Y * W + X]) px(x, X, Y, e < 0.5 ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.22)'); }
+    // 가장자리까지의 거리 → 높이
+    const d = new Float32Array(N);
+    for (let i = 0; i < N; i++) d[i] = m[i] ? 1e3 : 0;
+    const at = (X, Y) => (X < 0 || Y < 0 || X >= W || Y >= H) ? 0 : d[Y * W + X];
+    for (let pass = 0; pass < 2; pass++) for (let k = 0; k < N; k++) {
+      const i = pass ? N - 1 - k : k, X = i % W, Y = (i / W) | 0; if (!m[i]) continue; const s = pass ? 1 : -1;
+      d[i] = Math.min(d[i], at(X + s, Y) + 1, at(X, Y + s) + 1, at(X + s, Y + s) + 1.41, at(X - s, Y + s) + 1.41);
+    }
+    const h = new Float32Array(N);
+    for (let i = 0; i < N; i++) if (m[i]) { const X = i % W, Y = (i / W) | 0; h[i] = Math.pow(d[i], o.pow || 0.6) * (o.dome || 2.2) + (o.hmod ? o.hmod(X, Y, d[i], r) : 0); }
+    const hh = (X, Y) => (X < 0 || Y < 0 || X >= W || Y >= H) ? 0 : h[Y * W + X];
+    let gx = new Float32Array(N), gy = new Float32Array(N);
+    for (let i = 0; i < N; i++) if (m[i]) { const X = i % W, Y = (i / W) | 0; gx[i] = (hh(X + 1, Y) - hh(X - 1, Y)) / 2; gy[i] = (hh(X, Y + 1) - hh(X, Y - 1)) / 2; }
+    // 각진 바위: 보로노이 면마다 한 방향 (깎아 낸 면)
+    let cell = null;
+    if (o.facets) {
+      const sd = []; for (let k = 0; k < 400 && sd.length < o.facets; k++) { const X = minX + r() * (maxX - minX), Y = minY + r() * (maxY - minY); if (m[(Y | 0) * W + (X | 0)]) sd.push([X, Y]); }
+      cell = new Int16Array(N).fill(-1); const ax = new Float32Array(sd.length), ay = new Float32Array(sd.length), an = new Float32Array(sd.length);
+      for (let i = 0; i < N; i++) if (m[i]) { const X = i % W, Y = (i / W) | 0; let b = 0, bd = 1e9; for (let k = 0; k < sd.length; k++) { const q = (X - sd[k][0]) ** 2 + ((Y - sd[k][1]) * 1.3) ** 2; if (q < bd) { bd = q; b = k; } } cell[i] = b; ax[b] += gx[i]; ay[b] += gy[i]; an[b]++; }
+      for (let i = 0; i < N; i++) if (m[i]) { const b = cell[i]; gx[i] = gx[i] * 0.25 + ax[b] / an[b] * 0.75; gy[i] = gy[i] * 0.25 + ay[b] / an[b] * 0.75; }
+    }
+    const L = [-0.55, -0.72, 0.62], ll = Math.hypot(...L), R = o.ramp, info = { m, h, gx, gy, W, H, minY, maxY, minX, maxX, cell };
+    info.lit = new Float32Array(N);
+    for (let i = 0; i < N; i++) {
+      if (!m[i]) continue; const X = i % W, Y = (i / W) | 0;
+      const nz = o.nz || 1.1, nl = Math.hypot(gx[i], gy[i], nz), dot = (-gx[i] * L[0] - gy[i] * L[1] + nz * L[2]) / (nl * ll);
+      const front = (Y - minY) / Math.max(1, maxY - minY); // 아래쪽(앞면)은 살짝 어둡게
+      let l = 0.18 + dot * 0.9 - front * (o.front || 0.18) + (r() - 0.5) * (o.grain || 0.14);
+      if (o.shade) l = o.shade(X, Y, l, info, r);
+      info.lit[i] = l;
+      const edge = !m[i - 1] || !m[i + 1] || !m[i - W] || !m[i + W] || Y === H - 1;
+      let k = G.clamp(Math.floor(l * R.length), 0, R.length - 1);
+      if (edge) k = (!m[i + W] || !m[i + 1]) ? 0 : Math.min(k, 1); // 외곽선: 아래·오른쪽은 가장 어둡게
+      px(x, X, Y, R[k]);
+    }
+    if (cell) for (let i = W; i < N - W; i++) { // 면과 면이 만나는 모서리: 위쪽 면은 밝은 선, 아래쪽은 그늘
+      if (!m[i] || !m[i - 1] || !m[i + 1] || !m[i - W] || !m[i + W]) continue;
+      if (cell[i] !== cell[i - W] || cell[i] !== cell[i - 1]) { const k = G.clamp(Math.floor(info.lit[i] * R.length) + (info.lit[i] > info.lit[i - W] ? 1 : -1), 0, R.length - 1); px(x, i % W, (i / W) | 0, R[k]); }
+    }
+    if (o.decor) o.decor(x, info, r);
     return c;
-  });
+  }
+  // 모양 도우미
+  function ellMask(m, W, H, r, list, wob) {
+    for (const [cx, cy, rx, ry, flat] of list) for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      const a = Math.atan2(Y - cy, X - cx), k = 1 + (wob || 0.08) * Math.sin(a * 3 + cx) + (wob || 0.08) * 0.6 * Math.sin(a * 5 + cy);
+      if (((X - cx) / (rx * k)) ** 2 + ((Y - cy) / (ry * k)) ** 2 < 1 && (flat == null || Y >= flat)) m[Y * W + X] = 1;
+    }
+  }
+  function polyMask(m, W, H, pts) {
+    for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+      let inside = false; const px2 = X + 0.5, py2 = Y + 0.5;
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > py2) !== (yj > py2) && px2 < (xj - xi) * (py2 - yi) / (yj - yi) + xi) inside = !inside; }
+      if (inside) m[Y * W + X] = 1;
+    }
+  }
+  const jitPts = (pts, r, a) => pts.map(([X, Y]) => [X + (r() - 0.5) * a, Y + (r() - 0.5) * a]);
+  const top = (info, X, Y) => info.m[Y * info.W + X] && info.gy[Y * info.W + X] < -0.15; // 위를 향한 면
+  function speckle(x, info, r, n, cols) { for (let k = 0; k < n; k++) { const X = info.minX + (r() * (info.maxX - info.minX + 1) | 0), Y = info.minY + (r() * (info.maxY - info.minY + 1) | 0), i = Y * info.W + X; if (info.m[i] && info.m[i + 1] && info.m[i + info.W] && info.m[i - info.W]) px(x, X, Y, cols[(r() * cols.length) | 0]); } }
+  function lichen(x, info, r, n, cols) {
+    for (let k = 0; k < n; k++) {
+      let X = info.minX + 3 + r() * (info.maxX - info.minX - 6), Y = info.minY + 2 + r() * (info.maxY - info.minY) * 0.55;
+      for (let s = 0; s < 7 + r() * 8; s++) { const i = (Y | 0) * info.W + (X | 0); if (info.m[i] && info.m[i + 1] && info.m[i - 1]) px(x, X, Y, cols[(r() * cols.length) | 0]); X += (r() - 0.5) * 2.4; Y += (r() - 0.5) * 1.6; }
+    }
+  }
+  function crack(x, info, r, X, Y, len, col, dx) {
+    for (let s = 0; s < len; s++) { const i = (Y | 0) * info.W + (X | 0); if (!info.m[i] || !info.m[i + info.W]) break; px(x, X, Y, col); if (r() < 0.4) px(x, X + 1, Y, 'rgba(255,255,255,0.08)'); Y += 1; X += (dx || 0) + (r() < 0.3 ? (r() < 0.5 ? -1 : 1) : 0); }
+  }
+  function moss(x, info, r, cols, amt) {
+    const { m, W, minY, maxY } = info;
+    for (let i = 0; i < W * info.H; i++) {
+      if (!m[i]) continue; const X = i % W, Y = (i / W) | 0, up = (maxY - Y) / Math.max(1, maxY - minY);
+      const n = Math.sin(X * 0.9 + Y * 0.4) + Math.sin(X * 0.35 - Y * 1.1) + (r() - 0.5) * 1.2;
+      if (up > 0.3 && n + up * amt > 1.25 && info.gy[i] < 0.6) px(x, X, Y, cols[G.clamp(Math.floor((info.lit[i] + (r() - 0.5) * 0.3) * cols.length), 0, cols.length - 1)]);
+    }
+  }
+  function tufts(x, info, r, n, cols) {
+    for (let k = 0; k < n; k++) {
+      const X = (info.minX + 2 + r() * (info.maxX - info.minX - 4)) | 0; let Y = info.minY;
+      while (Y < info.maxY && !info.m[Y * info.W + X]) Y++;
+      Y += 1 + (r() * 3 | 0); const hgt = 2 + (r() * 3 | 0);
+      for (let j = 0; j < hgt; j++) { px(x, X, Y - j, cols[Math.min(cols.length - 1, j)]); if (j > 0 && r() < 0.5) px(x, X + (r() < 0.5 ? -1 : 1), Y - j, cols[Math.min(cols.length - 1, j)]); }
+    }
+  }
+  const RAMP = {
+    olive: ['#262a27', '#3e433d', '#585e55', '#737a6e', '#8f9486', '#aeb2a2'],
+    sand: ['#3a281a', '#5e422b', '#80603f', '#a27e56', '#c19a6c', '#dcb98a'],
+    tan: ['#3a2e22', '#574733', '#766349', '#958061', '#b29c7a', '#cdb894'],
+    grey: ['#1f2325', '#363b3e', '#4e5457', '#686e70', '#858a89', '#a3a7a3'],
+    dark: ['#1d1f22', '#2f3236', '#44484c', '#5c6064', '#767a7c', '#92958f'],
+  };
+  const MOSS = ['#263a1c', '#34501f', '#466a28', '#5c8232', '#769c3e'], GRASS = ['#2f4a1e', '#46682a', '#64893a', '#86a84a'];
+  const LICHEN = ['#8e8e3e', '#a8a44c', '#bfb866', '#7a8440'];
+  S.rock = [
+    // 0: 둥글고 윗면이 평평한 바위 — 잔 얼룩 + 지의류
+    rockArt(30, 26, 71, { ramp: RAMP.olive, dome: 2.0, pow: 0.5, nz: 1.3, shape: (m, W, H, r) => ellMask(m, W, H, r, [[15, 15, 13.5, 9.5, 6], [12, 10, 8, 5]], 0.06),
+      decor: (x, i, r) => { speckle(x, i, r, 45, ['#2c302b', '#9ea394', '#4a5048', '#3a3f38']); lichen(x, i, r, 4, LICHEN); crack(x, i, r, 19, 9, 5, '#2a2e29', 0.2); } }),
+    // 1: 우뚝 선 각진 바위 — 깎인 면들
+    rockArt(26, 34, 72, { ramp: RAMP.sand, facets: 11, dome: 3.2, pow: 0.75, nz: 0.9, front: 0.1, grain: 0.08,
+      shape: (m, W, H, r) => polyMask(m, W, H, jitPts([[5, 32], [3, 21], [6, 10], [11, 2], [16, 3], [21, 11], [24, 22], [21, 32]], r, 2.5)),
+      decor: (x, i, r) => { speckle(x, i, r, 14, ['#5e422b', '#80603f']); crack(x, i, r, 12, 8, 9, '#3a281a', 0.15); } }),
+    // 2: 층이 진 넓적한 바위 — 가로 결 + 갈라진 틈
+    rockArt(34, 26, 73, { ramp: RAMP.tan, dome: 1.5, pow: 0.55, nz: 1.2, front: 0.3,
+      shape: (m, W, H, r) => polyMask(m, W, H, jitPts([[2, 23], [2, 13], [8, 8], [20, 6], [30, 9], [33, 17], [31, 23]], r, 2)),
+      hmod: (X, Y) => -Math.floor((Y + Math.sin(X * 0.22) * 1.6 + Math.sin(X * 0.61) * 0.7) / 5) * 0.8, // 층마다 한 단씩 내려감
+      shade: (X, Y, l, info) => { const q = ((Y + Math.round(Math.sin(X * 0.22) * 1.6 + Math.sin(X * 0.61) * 0.7)) % 5 + 5) % 5; return Y > info.minY + 3 ? (q === 0 ? l - 0.24 : q === 1 ? l + 0.08 : l) : l; },
+      decor: (x, i, r) => { crack(x, i, r, 14, 8, 8, '#2c2218', 0.35); speckle(x, i, r, 18, ['#574733', '#766349']); lichen(x, i, r, 1, ['#8a8a5a', '#9a9868']); } }),
+    // 3: 이끼 덮인 회색 바위 두 개 — 이끼 + 풀 포기
+    rockArt(32, 26, 74, { ramp: RAMP.grey, dome: 2.0, pow: 0.55, nz: 1.15,
+      shape: (m, W, H, r) => ellMask(m, W, H, r, [[12, 15, 10.5, 8.5], [23, 18, 8, 6.5]], 0.12),
+      decor: (x, i, r) => { moss(x, i, r, MOSS, 2.2); speckle(x, i, r, 20, ['#1f2325', '#858a89']); tufts(x, i, r, 7, GRASS); } }),
+    // 4: 작은 돌 무더기 (둥근 바위 셋)
+    rockArt(30, 22, 75, { ramp: RAMP.olive, dome: 1.9, pow: 0.55, nz: 1.2,
+      shape: (m, W, H, r) => ellMask(m, W, H, r, [[9, 14, 7, 5.5], [20, 15, 8, 6], [14, 9, 6, 4.5]], 0.1),
+      decor: (x, i, r) => { speckle(x, i, r, 30, ['#2c302b', '#9ea394']); lichen(x, i, r, 2, LICHEN); } }),
+    // 5: 어두운 각진 바위 + 이끼 조금
+    rockArt(30, 28, 76, { ramp: RAMP.dark, facets: 9, dome: 2.6, pow: 0.7, nz: 1.0, grain: 0.1,
+      shape: (m, W, H, r) => polyMask(m, W, H, jitPts([[3, 25], [4, 14], [10, 6], [19, 5], [27, 12], [28, 22], [24, 26]], r, 3)),
+      decor: (x, i, r) => { moss(x, i, r, MOSS, 0.5); crack(x, i, r, 15, 8, 8, '#15171a', 0.1); tufts(x, i, r, 3, GRASS); } }),
+  ];
   function bush(berries, v) {
     const W = 34, H = 26, { c, x } = cv(W, H), r = G.rng(81 + v + (berries ? 50 : 0)), pal = v ? LEAF.deep : LEAF.oak;
     groundShadow(x, 17, 23, 14, 2);
@@ -275,6 +392,81 @@
     return c;
   });
   S.locker = (() => { const { c, x } = cv(R, 38), r = G.rng(8); rect(x, 4, 35, 16, 2, 'rgba(0,0,0,0.35)'); rect(x, 4, 3, 16, 33, '#36434a'); rect(x, 4, 3, 2, 33, '#475761'); rect(x, 18, 3, 2, 33, '#263036'); rect(x, 4, 3, 16, 2, '#56666f'); rect(x, 12, 5, 1, 30, '#1f282d'); for (let Y = 8; Y < 15; Y += 2) { rect(x, 6, Y, 4, 1, '#1b2226'); rect(x, 14, Y, 4, 1, '#1b2226'); } rect(x, 10, 20, 1, 3, '#a8b3ba'); rect(x, 14, 20, 1, 3, '#a8b3ba'); speck(x, 24, 36, ['#6b4630', '#7a5038'], 22, r); return c; })();
+  // 무월리 폐허: 관리청 트럭 잔해 (천막이 찢겨 뼈대만, 바퀴는 주저앉고, 녹과 풀)
+  S.truckWreck = (() => {
+    const W = 76, H = 54, { c, x } = cv(W, H), r = G.rng(3301);
+    const rust = ['#3a2a1e', '#5a3a22', '#7a4a26', '#8e5a2c'], body = ['#22261c', '#30362a', '#3e4634', '#4e5842'];
+    for (let X = 2; X < W - 2; X++) for (let Y = 46; Y < 52; Y++) { const e = ((X - W / 2) / (W / 2 - 2)) ** 2 + ((Y - 49) / 3) ** 2; if (e < 1) px(x, X, Y, e < 0.5 ? 'rgba(0,0,0,0.45)' : 'rgba(0,0,0,0.25)'); }
+    // 짐칸 바닥 + 옆판 (녹슨 자국)
+    rect(x, 4, 30, 44, 12, body[1]); rect(x, 4, 30, 44, 2, body[3]); rect(x, 4, 40, 44, 2, body[0]);
+    for (let X = 6; X < 48; X += 7) rect(x, X, 31, 1, 10, body[0]);
+    for (let k = 0; k < 70; k++) { const X = 4 + r() * 44, Y = 30 + r() * 12; px(x, X, Y, rust[(r() * 4) | 0]); }
+    // 천막 뼈대 (갈비뼈 같은 쇠틀) + 찢긴 천 조각
+    for (const X of [6, 17, 28, 39, 47]) { for (let Y = 12; Y < 31; Y++) px(x, X, Y, Y < 14 ? '#2a2c26' : '#3c3e36'); }
+    for (let X = 6; X <= 47; X++) px(x, X, 12 + Math.round(Math.sin((X - 6) / 41 * Math.PI) * -1), '#3c3e36');
+    const tarp = (x0, x1, y0, y1, tear) => { for (let X = x0; X < x1; X++) { const bot = y1 - Math.round(r() * tear); for (let Y = y0; Y < bot; Y++) px(x, X, Y, Y === y0 ? '#5a6246' : (X + Y) % 5 === 0 ? '#3a4030' : '#4a5238'); } };
+    tarp(7, 17, 13, 24, 7); tarp(39, 47, 13, 20, 5);
+    rect(x, 9, 15, 6, 5, '#b8b09a'); rect(x, 10, 16, 4, 3, '#4a5238'); px(x, 11, 17, '#b8b09a'); // 바랜 관리청 표식
+    // 운전석 (유리 깨짐, 문 하나 열림)
+    rect(x, 48, 20, 20, 22, body[2]); rect(x, 48, 20, 20, 2, body[3]); rect(x, 66, 26, 4, 16, body[1]);
+    rect(x, 51, 23, 12, 8, '#101418'); for (const [X, Y] of [[52, 24], [55, 26], [58, 24], [60, 28], [53, 29]]) px(x, X, Y, '#5a6a74'); px(x, 56, 25, '#8a9aa4');
+    rect(x, 62, 31, 2, 10, body[0]); rect(x, 68, 30, 5, 11, body[1]); rect(x, 68, 30, 5, 1, body[3]); // 열린 문짝
+    rect(x, 69, 36, 2, 2, '#6a6a5a');
+    for (let k = 0; k < 40; k++) { const X = 48 + r() * 20, Y = 20 + r() * 22; px(x, X, Y, rust[(r() * 4) | 0]); }
+    // 주저앉은 바퀴
+    for (const wx of [10, 36, 56]) { rect(x, wx, 41, 10, 6, '#121212'); rect(x, wx + 1, 42, 8, 2, '#262626'); rect(x, wx + 3, 43, 4, 3, '#3a3630'); rect(x, wx - 1, 46, 12, 1, '#0c0c0c'); }
+    rect(x, 2, 42, 70, 2, '#1a1c16');
+    // 풀 · 덩굴이 타고 오름
+    const GRN = ['#2a421c', '#3c5a26', '#557a32', '#6f9240'];
+    for (let k = 0; k < 26; k++) { const X = 3 + r() * 68, hgt = 2 + r() * 6; for (let j = 0; j < hgt; j++) px(x, X + (r() < 0.3 ? 1 : 0), 47 - j, GRN[Math.min(3, (j / 2) | 0)]); }
+    for (const vx of [5, 29, 50]) { let X = vx, Y = 44; for (let j = 0; j < 14; j++) { px(x, X, Y, GRN[(r() * 3) | 0]); if (r() < 0.4) px(x, X + 1, Y, GRN[2]); Y--; X += r() < 0.5 ? 1 : -1; if (Y < 28) break; } }
+    return c;
+  })();
+  // 마을 게시판: 종이는 다 떨어지고 귀퉁이 하나만
+  S.boardTorn = (() => {
+    const { c, x } = cv(R, 32), r = G.rng(3302);
+    rect(x, 3, 29, 18, 2, 'rgba(0,0,0,0.35)');
+    rect(x, 5, 12, 2, 18, '#3e2c1e'); rect(x, 17, 12, 2, 18, '#3e2c1e');
+    rect(x, 2, 3, 20, 14, '#4e3828'); rect(x, 3, 4, 18, 12, '#7a5c3e'); rect(x, 2, 3, 20, 1, '#6a4c34');
+    for (let k = 0; k < 20; k++) px(x, 3 + r() * 18, 4 + r() * 12, '#5e4430');
+    rect(x, 4, 5, 3, 3, '#cfc6ac'); px(x, 6, 7, '#7a5c3e'); px(x, 4, 5, '#8a8270'); // 찢긴 귀퉁이
+    px(x, 12, 8, '#2a2a2a'); px(x, 15, 11, '#2a2a2a'); px(x, 9, 12, '#2a2a2a'); // 압정 자국
+    for (let k = 0; k < 6; k++) px(x, 4 + r() * 16, 28 - r() * 3, '#3c5a26');
+    return c;
+  })();
+  // 마을 입구 표지석 (무월리): 이끼 낀 돌에 새긴 글
+  S.villageSign = (() => {
+    const { c, x } = cv(R, 30), r = G.rng(3303), ramp = ['#24282a', '#3a3f42', '#52585a', '#6c7272', '#8a8e8c'];
+    rect(x, 3, 27, 18, 2, 'rgba(0,0,0,0.35)');
+    for (let Y = 4; Y < 28; Y++) for (let X = 5; X < 19; X++) {
+      const top = Y < 7 ? Math.abs(X - 12) > 7 - (7 - Y) * 0.2 + (Y - 4) * 1.5 : false; if (top) continue;
+      const l = 0.55 - (X - 5) / 14 * 0.35 - (Y - 4) / 24 * 0.15 + (r() - 0.5) * 0.15;
+      px(x, X, Y, X === 5 || Y === 27 ? ramp[0] : X === 18 ? ramp[0] : ramp[G.clamp(Math.floor(l * 5), 0, 4)]);
+    }
+    for (const Y of [9, 13, 17, 21]) { rect(x, 9, Y, 6, 2, '#1e2224'); px(x, 10 + (Y % 3), Y + 1, '#3a3f42'); } // 새긴 글자 (흐려짐)
+    for (let k = 0; k < 30; k++) { const X = 6 + r() * 12, Y = 4 + r() * 8; px(x, X, Y, ['#34501f', '#466a28', '#5c8232'][(r() * 3) | 0]); }
+    for (let k = 0; k < 7; k++) { const X = 4 + r() * 16; for (let j = 0; j < 2 + r() * 3; j++) px(x, X, 27 - j, ['#2f4a1e', '#46682a', '#64893a'][Math.min(2, j)]); }
+    return c;
+  })();
+  // 부서진 나무 울타리 · 마른 우물
+  S.fence = [0, 1].map((v) => {
+    const { c, x } = cv(R, 20), r = G.rng(3310 + v), wood = ['#2e2014', '#4a3422', '#6a4c32', '#86643f'];
+    rect(x, 1, 17, 22, 2, 'rgba(0,0,0,0.3)');
+    for (const X of [3, 19]) { const hgt = 11 + ((r() * 4) | 0); rect(x, X, 17 - hgt, 3, hgt, wood[1]); rect(x, X, 17 - hgt, 1, hgt, wood[2]); px(x, X + 1, 17 - hgt, wood[3]); }
+    for (const Y of [7, 12]) { if (v && Y === 7) { rect(x, 2, Y, 9, 2, wood[2]); rect(x, 10, Y + 1, 4, 2, wood[1]); continue; } rect(x, 1, Y, 22, 2, wood[2]); rect(x, 1, Y + 1, 22, 1, wood[0]); }
+    for (let k = 0; k < 8; k++) px(x, 1 + r() * 22, 6 + r() * 9, wood[0]);
+    for (let k = 0; k < 6; k++) { const X = r() * 24; for (let j = 0; j < 2 + r() * 3; j++) px(x, X, 17 - j, ['#2f4a1e', '#46682a', '#64893a'][Math.min(2, j)]); }
+    return c;
+  });
+  S.well = (() => {
+    const { c, x } = cv(R + 6, 34), r = G.rng(3320), st = ['#24282a', '#3a3f42', '#52585a', '#6c7272', '#868a88'];
+    rect(x, 2, 30, 26, 3, 'rgba(0,0,0,0.35)');
+    for (let Y = 16; Y < 31; Y++) for (let X = 3; X < 27; X++) { const e = ((X - 15) / 12) ** 2; if (e > 1) continue; const row = (Y - 16) % 4 === 0, col = ((X + ((Y - 16) >> 2) * 3) % 6) === 0; px(x, X, Y, row || col ? st[0] : st[G.clamp(Math.floor((0.7 - (X - 3) / 24 * 0.5 + (r() - 0.5) * 0.2) * 5), 1, 4)]); }
+    for (let X = 4; X < 26; X++) { const e = ((X - 15) / 11) ** 2; if (e > 1) continue; const dy = Math.round(Math.sqrt(1 - e) * 4); for (let Y = 16 - dy; Y <= 16 + dy; Y++) px(x, X, Y, Math.abs(Y - 16) >= dy - 1 ? st[3] : '#07080a'); }
+    rect(x, 4, 2, 2, 16, '#4a3422'); rect(x, 24, 2, 2, 16, '#4a3422'); rect(x, 3, 2, 24, 2, '#6a4c32'); rect(x, 14, 4, 1, 8, '#2a2a2a'); rect(x, 12, 11, 5, 4, '#3e2c1e');
+    for (let k = 0; k < 20; k++) px(x, 4 + r() * 22, 18 + r() * 12, ['#34501f', '#466a28'][(r() * 2) | 0]);
+    return c;
+  })();
   S.crate = (() => { const { c, x } = cv(R, 22); rect(x, 3, 19, 18, 2, 'rgba(0,0,0,0.35)'); rect(x, 3, 5, 18, 15, '#6b4b2e'); rect(x, 3, 5, 18, 2, '#87613d'); for (const Y of [9, 14]) rect(x, 3, Y, 18, 1, '#4a321f'); rect(x, 3, 5, 2, 15, '#4a321f'); rect(x, 19, 5, 2, 15, '#4a321f'); for (const [X, Y] of [[5, 7], [18, 7], [5, 17], [18, 17]]) px(x, X, Y, '#c9ced6'); return c; })();
 
   // ---------------- 땅 장식 (고사리 · 버섯 · 들꽃 · 풀 덤불 · 자갈) — 바닥에 그려 넣음 ----------------
@@ -349,9 +541,10 @@
   // ---------------- 플레이어: 후드 망토 · 목도리 · 배낭 · 손에 든 등불 (24×32) ----------------
   // dir 0 앞 · 1 뒤 · 2 왼쪽 · 3 오른쪽, 프레임 0 서기 · 1~4 걷기, lit = 등불 켜짐
   const WALK_N = 6; // 걷기 한 주기 프레임 수
-  function drawPlayer(dir, f, lit) {
+  function drawPlayer(dir, f, lit, pal) {
     const body = cv(24, 32), x = body.x;
-    const C = { c: '#4a5a34', cL: '#647a48', cD: '#33402a', cDD: '#232b1c', in: '#140f0c', sk: '#e2b38e', skD: '#b98563', hair: '#3a2618', sc: '#9a3040', scL: '#c24c5a', scD: '#661c28', pa: '#353843', paD: '#24262e', bo: '#2b1f17', boL: '#4a3727', bp: '#6a4c2e', bpL: '#8a6a44', bpD: '#44301c', roll: '#7d6c58', rollD: '#5a4c3e', belt: '#2e2016', bk: '#c8a860', lf: '#26262c', lg: lit ? '#ffcf66' : '#4a4a52', lgL: lit ? '#fff3b8' : '#6a6a74' };
+    const C0 = { c: '#4a5a34', cL: '#647a48', cD: '#33402a', cDD: '#232b1c', in: '#140f0c', sk: '#e2b38e', skD: '#b98563', hair: '#3a2618', sc: '#9a3040', scL: '#c24c5a', scD: '#661c28', pa: '#353843', paD: '#24262e', bo: '#2b1f17', boL: '#4a3727', bp: '#6a4c2e', bpL: '#8a6a44', bpD: '#44301c', roll: '#7d6c58', rollD: '#5a4c3e', belt: '#2e2016', bk: '#c8a860', lf: '#26262c', lg: lit ? '#ffcf66' : '#4a4a52', lgL: lit ? '#fff3b8' : '#6a6a74' };
+    const C = pal ? Object.assign(C0, pal) : C0; // pal: 옷 색 바꾸기 (회상 속 대원들)
     const walk = f > 0, ph = walk ? (f - 1) / WALK_N * Math.PI * 2 : 0;
     const sw = walk ? Math.sin(ph) : 0;                       // 다리 앞뒤 (-1~1)
     const bob = walk && Math.abs(Math.cos(ph)) > 0.7 ? -1 : 0; // 두 다리가 엇갈려 지나갈 때 몸이 살짝 올라감
@@ -467,10 +660,159 @@
     const out = cv(24, 32); rect(out.x, 5, 29, 14, 2, 'rgba(0,0,0,0.38)'); rect(out.x, 7, 31, 10, 1, 'rgba(0,0,0,0.25)'); out.x.drawImage(body.c, 0, 0);
     return out.c;
   }
-  const playerSet = (lit) => { const fr = Array.from({ length: WALK_N + 1 }, (_, i) => i), right = fr.map((f) => drawPlayer(3, f, lit)); const dr = fr.map((f) => drawPlayer(4, f, lit)), ur = fr.map((f) => drawPlayer(6, f, lit)); return [fr.map((f) => drawPlayer(0, f, lit)), fr.map((f) => drawPlayer(1, f, lit)), right.map(mirror), right, dr, dr.map(mirror), ur, ur.map(mirror)]; }; // 0 아래 · 1 위 · 2 왼 · 3 오 · 4 오른아래 · 5 왼아래 · 6 오른위 · 7 왼위
+  // ---------------- 제3지대 관리청 특수조사대 대원 ----------------
+  // 공통: 짙은 남색 전투복 + 판초 없는 전술 조끼(파우치) + 무릎 보호대 + 전투화 + 장갑 + 어깨의 관리청 표식(금색)
+  // 대원마다 키 · 어깨 폭 · 머리(모자) · 장비가 다름
+  const SQUAD = { c: '#2c323e', cL: '#3e4656', cD: '#1f242d', cDD: '#151920', pa: '#282d36', paD: '#1c2027', v: '#3e4334', vL: '#535a46', vD: '#2a2e22', sk: '#e0b18c', skD: '#b68462', in: '#140f0c', bo: '#1b1816', boL: '#3a322c', gl: '#18181b', belt: '#191714', bk: '#9a8a62', patch: '#d8b040', kp: '#474a50', kpL: '#5e626a', hair: '#1e1612', ant: '#121214', lf: '#26262c' };
+  const AGENT = {
+    me: { t: 2, w: 5, head: 'cap', cap: '#262b24', capD: '#181b16', hair: '#2a1c12', sc: '#9a3040', scL: '#c24c5a', scD: '#661c28', gear: ['pack'], bp: '#4a4438', bpL: '#5e5848', bpD: '#322e26' },   // 막내(나): 야전모 + 늘 하던 붉은 목도리 + 기록 장비 배낭
+    han: { t: 0, w: 6, head: 'beret', beret: '#111214', badge: '#c8a860', hair: '#141414', stubble: true, coat: true, co: '#20232a', coL: '#2e323c', coD: '#15171c', v: '#2a2d2b', vL: '#3a3e3b', vD: '#1c1e1d', gear: ['radio', 'holster'] }, // 대장: 가장 크고 어깨가 넓음, 베레모 + 긴 야전 외투 + 어깨 무전기
+    seo: { t: 2, w: 4, head: 'bare', hair: '#1a1210', pony: true, v: '#c2beb2', vL: '#dedacd', vD: '#8e8a80', cross: true, gear: ['medbag'] }, // 의무관: 마른 체격, 묶은 머리, 흰 의무 조끼에 붉은 십자
+    mina: { t: 3, w: 4, head: 'boonie', hat: '#6e6244', hatL: '#867858', hatD: '#4e4430', hair: '#2a1e14', v: '#56523a', vL: '#6c6848', vD: '#3c3a28', gear: ['pole', 'map'] }, // 측량사: 가장 작음, 챙 넓은 모자 + 등에 측량 막대
+    kang: { t: 1, w: 6, head: 'bare', buzz: true, hair: '#15110e', goggles: true, c: '#5a3e2a', cL: '#72523a', cD: '#402c1e', cDD: '#2c1e14', v: '#34342e', vL: '#46463e', vD: '#24241f', gear: ['tools'] }, // 정비사: 덩치가 큼, 빡빡머리 + 이마에 용접 고글 + 갈색 작업복 + 공구 허리띠
+    doyun: { t: 1, w: 5, head: 'helmet', hel: '#333944', helL: '#4a5262', helD: '#22272f', patch: '#6a8ac4', v: '#3a4254', vL: '#4c566c', vD: '#283040', gear: ['radiopack'] } // 도윤(통신): 헬멧 + 긴 안테나가 달린 통신 배낭
+  };
+  function drawAgent(dir, f, lit, key) {
+    const sp = AGENT[key], C = Object.assign({}, SQUAD, sp, { lg: lit ? '#ffcf66' : '#4a4a52', lgL: lit ? '#fff3b8' : '#6a6a74' });
+    const body = cv(24, 32), x = body.x, has = (g) => sp.gear.includes(g);
+    const walk = f > 0, ph = walk ? (f - 1) / WALK_N * Math.PI * 2 : 0, sw = walk ? Math.sin(ph) : 0;
+    const bob = walk && Math.abs(Math.cos(ph)) > 0.7 ? -1 : 0;
+    const P = (X, Y, col) => px(x, X, Y + bob, col), Rr = (X, Y, w, h, col) => rect(x, X, Y + bob, w, h, col);
+    const seg = (ax, ay, bx, by, w, col, col2) => { const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 2)); for (let i = 0; i <= n; i++) { const t = i / n, X = ax + (bx - ax) * t, Y = ay + (by - ay) * t; for (let k = 0; k < w; k++) px(x, Math.round(X) + k, Math.round(Y), k === 0 && col2 ? col2 : col); } };
+    const lantern = (lx, ly, tilt) => { const ox = Math.round(tilt || 0); px(x, lx + 1, ly - 1, C.lf); px(x, lx + 2, ly - 1, C.lf); rect(x, lx + ox, ly, 4, 1, C.lf); rect(x, lx + ox, ly + 1, 4, 4, C.lf); rect(x, lx + 1 + ox, ly + 1, 2, 3, C.lg); px(x, lx + 1 + ox, ly + 1, C.lgL); rect(x, lx + ox, ly + 5, 4, 1, C.lf); };
+    const hy = 2 + sp.t, sy = hy + 8, W = sp.w, HIP = 20;
+    const half = (Y) => (Y < sy + 3 ? W : W - 1);
+    const side = dir === 2 || dir === 3, diag = dir >= 4, front = dir === 0 || dir === 4 || dir === 5, fx = diag ? 1 : 0; // 대각선: 얼굴을 한 칸 옆으로
+    if (!side) {
+      // ── 뒤에 가려지는 장비 (앞모습일 때 어깨 위로 삐죽) ──
+      if (front) {
+        if (has('pole')) for (let Y = 0; Y < sy + 4; Y++) P(12 - W - 1, Y, Y % 4 < 2 ? '#c83a2e' : '#e8e0d0');
+        if (has('radiopack')) { seg(12 + W - 2, sy - 1 + bob, 12 + W + 1, 0, 1, C.ant); P(12 + W + 1, 0, '#8a8a90'); }
+        if (has('radio')) { Rr(12 + W - 2, 0 + sy - 4, 1, 4, C.ant); }
+      }
+      // ── 다리 · 무릎 보호대 · 전투화 ──
+      for (const s of [-1, 1]) {
+        const lift = walk ? Math.max(0, Math.sin(ph) * s) * 2.2 : 0, lx = s < 0 ? 12 - 4 : 12 + 1, footY = 29 - Math.round(lift), top = HIP + bob;
+        rect(x, lx, top, 3, footY - top - 1, s < 0 ? C.pa : C.paD);
+        if (lift < 1.5) { rect(x, lx, 24 + bob, 3, 2, C.kp); px(x, lx, 24 + bob, C.kpL); }
+        rect(x, lx - (s < 0 ? 1 : 0), footY - 2, 4, 3, C.bo); px(x, lx + (s < 0 ? 0 : 2), footY - 2, C.boL);
+      }
+      if (has('holster')) Rr(12 + 2, HIP, 3, 3, '#141416');
+      // ── 몸통 (전투복) ──
+      for (let Y = sy; Y <= HIP; Y++) { const h = half(Y); for (let X = 12 - h; X < 12 + h; X++) { const t = (X - (12 - h)) / (2 * h); P(X, Y, t < 0.2 ? C.cL : t > 0.8 ? C.cD : C.c); } }
+      // 긴 외투(대장): 무릎까지 내려오고 가운데가 트임
+      if (sp.coat) for (let Y = sy; Y <= 25; Y++) { const h = Y <= HIP ? half(Y) + 1 : W; for (let X = 12 - h; X < 12 + h; X++) { if (Y > HIP && Math.abs(X - 11.5) < 1.2 + (walk ? Math.abs(sw) : 0)) continue; const t = (X - (12 - h)) / (2 * h); P(X + (Y > HIP && walk ? Math.round(sw * (Y - HIP) * 0.2) : 0), Y, t < 0.18 ? C.coL : t > 0.82 ? C.coD : C.co); } }
+      if (front) {
+        // ── 전술 조끼: 가슴판 · 파우치 3개 · 어깨끈 · 표식 ──
+        const vh = W - 1;
+        for (let Y = sy + 1; Y <= HIP - 2; Y++) for (let X = 12 - vh; X < 12 + vh; X++) P(X, Y, Y === sy + 1 ? C.vL : C.v);
+        Rr(12 - vh, sy, 2, 1, C.vL); Rr(12 + vh - 2, sy, 2, 1, C.vL);
+        for (let k = 0; k < 3; k++) { const pxk = 12 - vh + 1 + k * Math.floor((2 * vh - 1) / 3); Rr(pxk, HIP - 5, 2, 3, C.vD); Rr(pxk, HIP - 5, 2, 1, C.vL); }
+        if (sp.cross) { Rr(11, sy + 2, 2, 4, '#b02a2a'); Rr(10, sy + 3, 4, 2, '#b02a2a'); } else { Rr(12 - vh, sy + 2, 2, 2, C.patch); }
+        Rr(12 - W, HIP - 1, 2 * W, 1, C.belt); Rr(11, HIP - 1, 2, 1, C.bk);
+        if (has('tools')) { Rr(12 - W - 1, HIP - 1, 3, 3, '#5a4028'); Rr(12 + W - 2, HIP - 1, 3, 3, '#5a4028'); P(12 + W - 1, HIP - 2, '#8a8a90'); }
+        if (has('medbag')) { Rr(12 + W - 1, HIP - 3, 4, 4, '#d8d4c8'); Rr(12 + W, HIP - 2, 2, 1, '#b02a2a'); P(12 + W + 0.5, HIP - 3, '#b02a2a'); }
+        if (has('map')) { Rr(12 - W - 1, HIP - 3, 2, 4, '#c8a050'); }
+      } else {
+        // ── 뒷모습: 조끼 뒤판 + 장비 ──
+        const vh = W - 1;
+        for (let Y = sy + 1; Y <= HIP - 2; Y++) for (let X = 12 - vh; X < 12 + vh; X++) P(X, Y, C.v);
+        if (has('pack')) { Rr(12 - vh, sy + 1, 2 * vh, 8, C.bp); Rr(12 - vh, sy + 1, 2 * vh, 1, C.bpL); Rr(12 - vh + 1, sy + 4, 2 * vh - 2, 3, C.bpD); Rr(12 - vh - 1, sy, 2 * vh + 2, 2, '#5a5244'); }
+        if (has('radiopack')) { Rr(12 - 3, sy + 1, 6, 8, '#2e343c'); Rr(12 - 2, sy + 2, 4, 2, '#4a525e'); P(12 + 1, sy + 3, '#60d070'); seg(12 + 2, sy + 1 + bob, 12 + 4, 0, 1, C.ant); }
+        if (has('pole')) { for (let Y = 0; Y < HIP; Y++) P(12 - 1, Y, Y % 4 < 2 ? '#c83a2e' : '#e8e0d0'); Rr(12 - 3, sy + 3, 5, 5, '#6a5a3a'); }
+        if (has('medbag')) { Rr(12 - 3, sy + 2, 6, 5, '#d8d4c8'); Rr(12 - 1, sy + 3, 2, 3, '#b02a2a'); Rr(12 - 2, sy + 4, 4, 1, '#b02a2a'); }
+        if (has('radio')) { Rr(12 + W - 3, sy, 2, 3, '#2a2c30'); Rr(12 + W - 2, sy - 4, 1, 4, C.ant); }
+        if (has('tools')) { Rr(12 - W, HIP - 2, 2 * W, 2, '#5a4028'); }
+        Rr(12 - W, HIP - 1, 2 * W, 1, C.belt);
+      }
+      // ── 팔 (소매 + 장갑), 다리와 반대로 흔들림 ──
+      const arm = (ax, s1) => { const len = 7 + Math.round(s1 * 1.2); seg(ax, sy + 1 + bob, ax, sy + 1 + bob + len, 2, sp.coat ? C.coD : C.cD, sp.coat ? C.co : C.c); rect(x, ax, sy + 2 + bob + len, 2, 2, C.gl); return { hx: ax, hy: sy + 2 + bob + len }; };
+      const aL = front ? -sw : sw, hL = arm(12 - W - 2, aL), hR = arm(12 + W, -aL);
+      // ── 목 · 목도리 ──
+      Rr(11, hy + 7, 2, 1, C.skD);
+      if (sp.sc) { Rr(12 - 3, sy - 1, 6, 2, C.sc); Rr(12 - 3, sy - 1, 6, 1, C.scL); if (front) { Rr(12 - 3, sy + 1, 2, 4, C.sc); P(12 - 3, sy + 4, C.scD); } else { Rr(12 + 1, sy + 1, 2, 3, C.sc); } }
+      // ── 머리 (각진 얼굴, 6칸) ──
+      const hx = 9 + (front ? fx : 0);
+      if (front) {
+        Rr(hx, hy + 1, 6, 6, C.sk); Rr(hx, hy + 6, 6, 1, C.skD); P(hx - 1, hy + 3, C.skD); if (!diag) P(hx + 6, hy + 3, C.skD);
+        Rr(hx, hy, 6, 2, C.hair); P(hx, hy + 2, C.hair); P(hx + 5, hy + 2, C.hair);
+        P(hx + 1 + fx, hy + 3, '#1a1010'); P(hx + 4, hy + 3, '#1a1010'); P(hx + 1 + fx, hy + 2, C.skD); P(hx + 4, hy + 2, C.skD); P(hx + 3, hy + 5, C.skD);
+        if (sp.stubble) { Rr(hx, hy + 5, 6, 2, '#a8785a'); P(hx + 2, hy + 5, C.skD); P(hx + 3, hy + 5, C.skD); }
+        if (sp.pony || sp.hair && !sp.buzz && sp.head === 'bare') { P(hx - 1, hy + 1, C.hair); P(hx + 6, hy + 1, C.hair); P(hx - 1, hy + 2, C.hair); }
+      } else {
+        Rr(hx, hy, 6, 7, C.hair); P(hx - 1, hy + 3, C.skD); P(hx + 6, hy + 3, C.skD); Rr(hx + 1, hy + 6, 4, 1, C.skD);
+        if (sp.pony) { Rr(11, hy + 5, 2, 5, C.hair); P(11, hy + 5, '#4a2a2a'); }
+      }
+      if (sp.buzz) { Rr(hx, hy, 6, 1, C.hair); if (front) { P(hx, hy + 1, C.sk); P(hx + 5, hy + 1, C.sk); } else Rr(hx, hy + 1, 6, 5, '#3a2c22'); }
+      // ── 모자 · 헬멧 ──
+      if (sp.head === 'cap') { Rr(hx - 1, hy - 1, 8, 2, C.cap); Rr(hx, hy - 2, 6, 1, C.cap); if (front) Rr(hx - 1, hy + 1, 8, 1, C.capD); }
+      if (sp.head === 'beret') { Rr(hx - 1, hy - 1, 8, 2, C.beret); Rr(hx + 2, hy - 2, 6, 1, C.beret); P(hx + 7, hy, C.beret); if (front) P(hx + 1, hy, C.badge); }
+      if (sp.head === 'boonie') { Rr(hx, hy - 2, 6, 3, C.hat); Rr(hx, hy - 2, 6, 1, C.hatL); Rr(hx - 2, hy + 1, 10, 1, C.hatD); Rr(hx - 1, hy, 8, 1, C.hat); }
+      if (sp.head === 'helmet') { Rr(hx - 1, hy - 1, 8, 3, C.hel); Rr(hx, hy - 2, 6, 1, C.helL); Rr(hx - 1, hy + 2, 1, 2, C.helD); Rr(hx + 6, hy + 2, 1, 2, C.helD); if (front) { Rr(hx + 2, hy - 1, 2, 1, C.helD); P(hx + 2, hy + 5, '#222'); } else Rr(hx + 1, hy, 4, 1, C.patch); }
+      if (sp.goggles) { Rr(hx - 1, hy, 8, 1, '#2a2420'); if (front) { Rr(hx, hy - 1, 2, 2, '#6a8a8a'); Rr(hx + 4, hy - 1, 2, 2, '#6a8a8a'); P(hx, hy - 1, '#b8e0e0'); P(hx + 4, hy - 1, '#b8e0e0'); } }
+      // ── 어깨 표식 ──
+      if (!front) P(12 - W, sy + 1, C.patch);
+      const h = front ? hR : hL; lantern(h.hx - 1, h.hy + 1, (front ? aL : -aL) * 0.8);
+    } else {
+      // ── 옆모습 (오른쪽을 봄) ──
+      const hipX = 11, hipY = HIP + bob;
+      const leg = (off, near) => {
+        const a = walk ? Math.sin(ph + off) : 0, swing = walk && Math.cos(ph + off) > 0, th = a * 0.55, bend = swing ? 0.35 + Math.cos(ph + off) * 0.55 : 0.05;
+        const L1 = (29 - HIP) / 2;
+        const kx = hipX + 1 + Math.sin(th) * L1, ky = hipY + Math.cos(th) * L1, fx2 = kx + Math.sin(th - bend) * L1, fy = Math.min(29, ky + Math.cos(th - bend) * L1);
+        const col = near ? C.pa : C.paD;
+        seg(hipX, hipY, kx - 1, ky, 3, col); seg(kx - 1, ky, fx2 - 1, fy, 3, col); if (near) rect(x, Math.round(kx), Math.round(ky) - 1, 2, 2, C.kp);
+        const by = Math.round(fy) - 1, bx = Math.round(fx2) - 1, toeUp = swing && bend > 0.5 ? 1 : 0;
+        rect(x, bx, by, 4, 2, C.bo); px(x, bx + 4, by + 1 - toeUp, C.bo); px(x, bx + 3, by, near ? C.boL : C.bo);
+      };
+      leg(Math.PI, false);
+      const bw = W >= 6 ? 7 : W <= 4 ? 5 : 6, x0 = 12 - Math.floor(bw / 2) - 1;
+      // 등 장비
+      if (has('pack')) { Rr(x0 - 4, sy, 4, 9, C.bp); Rr(x0 - 4, sy, 4, 1, C.bpL); Rr(x0 - 4, sy + 5, 4, 1, C.bpD); }
+      if (has('radiopack')) { Rr(x0 - 4, sy, 4, 9, '#2e343c'); P(x0 - 3, sy + 2, '#60d070'); seg(x0 - 3, sy + bob, x0 - 6, 0, 1, C.ant); }
+      if (has('pole')) { for (let Y = 0; Y < HIP; Y++) P(x0 - 2, Y, Y % 4 < 2 ? '#c83a2e' : '#e8e0d0'); Rr(x0 - 3, sy + 3, 3, 5, '#6a5a3a'); }
+      if (has('medbag')) { Rr(x0 - 3, sy + 2, 3, 5, '#d8d4c8'); P(x0 - 2, sy + 4, '#b02a2a'); }
+      if (has('radio')) { Rr(x0 + bw - 2, sy - 1, 2, 3, '#2a2c30'); Rr(x0 + bw - 1, sy - 5, 1, 4, C.ant); }
+      const back = walk ? Math.sin(ph) * 0.6 : 0;
+      seg(x0 + 2, sy + 1 + bob, x0 + 2 + Math.sin(back) * 6, sy + 1 + bob + Math.cos(back) * 6, 2, C.cDD);
+      // 몸통 + 조끼 옆판
+      for (let Y = sy; Y <= HIP; Y++) for (let X = x0; X < x0 + bw; X++) P(X, Y, X < x0 + 2 ? C.cD : X > x0 + bw - 2 ? C.cL : C.c);
+      for (let Y = sy + 1; Y <= HIP - 2; Y++) { P(x0 + bw - 1, Y, Y === sy + 1 ? C.vL : C.v); P(x0 + bw, Y, C.vD); P(x0 + 1, Y, C.vD); }
+      Rr(x0 + bw - 1, HIP - 5, 2, 3, C.vD); if (sp.cross) { P(x0 + bw, sy + 3, '#b02a2a'); } else P(x0 + 2, sy + 1, C.patch);
+      Rr(x0, HIP - 1, bw + 1, 1, C.belt);
+      if (sp.coat) for (let Y = sy; Y <= 25; Y++) for (let X = x0 - 1; X < x0 + bw + 1; X++) { if (Y > HIP && X > x0 + bw - 2 - (walk ? Math.round(sw) : 0)) continue; P(X, Y, X < x0 + 1 ? C.coD : X > x0 + bw - 1 ? C.coL : C.co); }
+      if (has('tools')) { Rr(x0 + bw - 2, HIP - 1, 3, 3, '#5a4028'); P(x0 + bw, HIP + 2, '#8a8a90'); }
+      if (has('holster')) Rr(x0 + 2, HIP, 2, 3, '#141416');
+      leg(0, true);
+      if (sp.sc) { const fl = walk ? 1 + Math.round(Math.abs(Math.cos(ph))) : 0; Rr(x0 + 1, sy - 1, bw, 2, C.sc); Rr(x0 + 1, sy - 1, bw, 1, C.scL); Rr(x0 - 1 - fl, sy, 3 + fl, 2, C.sc); P(x0 - 2 - fl, sy + 1, C.scD); }
+      // 머리 옆모습
+      const hx = 10;
+      Rr(hx, hy, 6, 7, C.sk); Rr(hx, hy, 6, 2, C.hair); Rr(hx, hy, 3, 6, C.hair); Rr(hx + 1, hy + 6, 5, 1, C.skD); P(hx + 6, hy + 4, C.sk); P(hx + 4, hy + 3, '#1a1010'); P(hx + 4, hy + 2, C.skD); P(hx + 2, hy + 3, C.skD);
+      if (sp.buzz) { Rr(hx, hy + 1, 3, 5, '#3a2c22'); P(hx + 2, hy + 3, C.skD); }
+      if (sp.stubble) { Rr(hx + 3, hy + 5, 3, 2, '#a8785a'); }
+      if (sp.pony) { Rr(hx - 2, hy + 2, 2, 5, C.hair); P(hx - 1, hy + 1, '#4a2a2a'); }
+      Rr(11, hy + 7, 3, 1, C.skD);
+      if (sp.head === 'cap') { Rr(hx - 1, hy - 1, 7, 2, C.cap); Rr(hx + 5, hy + 1, 3, 1, C.capD); }
+      if (sp.head === 'beret') { Rr(hx - 1, hy - 1, 7, 2, C.beret); Rr(hx - 2, hy, 2, 2, C.beret); P(hx + 4, hy, C.badge); }
+      if (sp.head === 'boonie') { Rr(hx, hy - 2, 6, 3, C.hat); Rr(hx - 2, hy + 1, 11, 1, C.hatD); }
+      if (sp.head === 'helmet') { Rr(hx - 1, hy - 1, 8, 3, C.hel); Rr(hx, hy - 2, 6, 1, C.helL); Rr(hx - 1, hy + 2, 3, 2, C.helD); Rr(hx + 5, hy - 1, 2, 1, C.helD); }
+      if (sp.goggles) { Rr(hx, hy, 6, 1, '#2a2420'); Rr(hx + 4, hy - 1, 2, 2, '#6a8a8a'); P(hx + 5, hy - 1, '#b8e0e0'); }
+      // 앞팔 + 등불
+      const fa = walk ? -Math.sin(ph) * 0.55 : 0.15, sx0 = x0 + bw - 3, sy0 = sy + 1 + bob, ex = sx0 + Math.sin(fa) * 7, ey = sy0 + Math.cos(fa) * 7;
+      seg(sx0, sy0, ex, ey, 2, sp.coat ? C.coD : C.cD, sp.coat ? C.co : C.c); rect(x, Math.round(ex), Math.round(ey), 2, 2, C.gl);
+      lantern(Math.round(ex) - 1, Math.round(ey) + 2, -fa * 2);
+    }
+    outlinePass(body.c, '#0c0a0e');
+    const out = cv(24, 32); rect(out.x, 5, 29, 14, 2, 'rgba(0,0,0,0.38)'); rect(out.x, 7, 31, 10, 1, 'rgba(0,0,0,0.25)'); out.x.drawImage(body.c, 0, 0);
+    return out.c;
+  }
+  const agentSet = (lit, key) => { const fr = Array.from({ length: WALK_N + 1 }, (_, i) => i), D = (d) => fr.map((f) => drawAgent(d, f, lit, key)), right = D(3), dr = D(4), ur = D(6); return [D(0), D(1), right.map(mirror), right, dr, dr.map(mirror), ur, ur.map(mirror)]; };
+  S.AGENT = AGENT; S.agentSet = agentSet;
+  const playerSet = (lit, pal) => { const fr = Array.from({ length: WALK_N + 1 }, (_, i) => i), right = fr.map((f) => drawPlayer(3, f, lit, pal)); const dr = fr.map((f) => drawPlayer(4, f, lit, pal)), ur = fr.map((f) => drawPlayer(6, f, lit, pal)); return [fr.map((f) => drawPlayer(0, f, lit, pal)), fr.map((f) => drawPlayer(1, f, lit, pal)), right.map(mirror), right, dr, dr.map(mirror), ur, ur.map(mirror)]; }; // 0 아래 · 1 위 · 2 왼 · 3 오 · 4 오른아래 · 5 왼아래 · 6 오른위 · 7 왼위
   S.WALK_N = WALK_N;
-  S.player = playerSet(true);
-  S.playerDark = playerSet(false);
+  S.player = agentSet(true, 'me');   // 지금의 나도 회상 속 막내와 같은 특수조사대 차림
+  S.playerDark = agentSet(false, 'me');
+  S.playerSet = playerSet;
 
   // ---------------- 괴물 「그것」 ----------------
   // 서 있는 모습: 구부정하고 아주 큼 (40×66) · 팔이 땅까지 · 갈라진 입 · 눈 여러 개

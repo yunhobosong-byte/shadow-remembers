@@ -20,3 +20,5 @@ WASD 이동 · Shift 뛰기(시끄러움) · E 캐기/사용/숨기 · F 등불 
 ## 효과음 출처
 - RPG Audio by Kenney (www.kenney.nl), CC0 — `sfx/` 의 고철 · 사물함 · 덤불 · 도끼 소리
 - 배경음악: "Insistent: background loop" by yd (낮, sfx/music_day.ogg), "Abandoned passages (horror ambience loop)" by congusbongus (밤, sfx/music_night.ogg) — OpenGameArt, CC0
+- 괴물 소리: "80 CC0 creature SFX" by rubberduck, "Monster snarls" by Darsycho — OpenGameArt, CC0 (sfx/growl·stinger·scream·breath·whisper·twitch)
+- 괴물 소리 가공: js/sfxdata.js 는 tools/pack_monster_sfx.py 로 sfx 폴더의 괴물 소리를 묶어 만든 파일 (소리를 바꾸면 다시 실행)

@@ -35,19 +35,27 @@
     29: { id: 'bed', name: '침대', solid: true, built: true },
     30: { id: 'chest', name: '상자', solid: true, built: true },
     31: { id: 'uvlamp', name: '자외선 등', solid: true, built: true, light: 6, fuel: 400, maxFuel: 800, refuel: 'oil', color: [180, 130, 255], uv: true },
-    32: { id: 'cage', name: '빛 감옥', solid: false, built: true, cage: true, light: 3, color: [200, 215, 255] }
+    32: { id: 'cage', name: '빛 감옥', solid: false, built: true, cage: true, light: 3, color: [200, 215, 255] },
+    33: { id: 'truck', name: '관리청 트럭 잔해', solid: true, inspect: true, tall: true },
+    34: { id: 'board', name: '마을 게시판', solid: true, inspect: true },
+    35: { id: 'block', name: '관리청 트럭 잔해', solid: true, inspect: true },       // 큰 사물(트럭)이 차지하는 옆 칸 (그리지 않음)
+    36: { id: 'sign', name: '마을 표지석', solid: true, inspect: true },
+    37: { id: 'fence', name: '부서진 울타리', solid: true, hp: 2, drop: { wood: 1 }, tool: '뜯어내기' },
+    38: { id: 'well', name: '마른 우물', solid: true, inspect: true }
   };
   const BUILD_ID = {}; for (const k in O) BUILD_ID[O[k].id] = +k;
 
   const W = G.world = { N, GR, O, BUILD_ID, BIOME };
 
-  W.generate = function (seed) {
+  W.generate = function (seed, noVillage) {
     W.seed = seed; W.cells = new Map(); W.data = new Map(); W.chunks = new Map(); W.ruins = []; W.ruinCache = new Map(); W.pending = null;
+    W.village = null; if (!noVillage) buildVillage(); // 칸을 만들기 전에 마을 자리부터 정함
     const c = HOME;
     W.homeRuin = buildRuin(c - 3, c - 3, 7, 6, null, true); W.ruins.push(W.homeRuin);
     // 시작 오두막 (가운데): 모닥불 · 침대 · 상자 · 작업대
     W.place(c, c + 4, 23); W.data.get(W.idx(c, c + 4)).fuel = 400;
     W.place(c - 2, c - 2, 29); W.place(c + 2, c - 2, 30); W.place(c + 2, c + 1, 27);
+    const V = W.village; if (V) { W.place(V.cx, V.cy + 1, 23); W.data.get(W.idx(V.cx, V.cy + 1)).fuel = 0; } // 그날 밤 대원들이 둘러앉았던 모닥불 (꺼져 있음)
     for (const cell of W.cells.values()) cell.base = cell.o.slice(); // 처음 모습 (저장할 때 달라진 칸만 고르려고)
     W.spawn = { x: (c + 0.5) * TS, y: (c + 2.5) * TS };
     W.home = { x: c, y: c };
@@ -109,18 +117,64 @@
     const apply = (R) => { if (!R) return; for (const [ti, v] of R.tiles) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; const li = (ty - y0) * CS + tx - x0; g[li] = GR.floor; o[li] = v; } };
     for (let ry = Math.floor(y0 / RC); ry <= Math.floor((y0 + CS - 1) / RC); ry++) for (let rx = Math.floor(x0 / RC); rx <= Math.floor((x0 + CS - 1) / RC); rx++) apply(ruinAt(rx, ry));
     if (W.homeRuin) apply(W.homeRuin);
+    if (W.village && Math.abs(x0 + CS / 2 - W.village.cx) < 60 && Math.abs(y0 + CS / 2 - W.village.cy) < 60) {
+      for (const [ti, v] of W.village.tiles) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; o[(ty - y0) * CS + tx - x0] = v; }
+      for (const [ti, v] of W.village.gnd) { const tx = ti % N, ty = (ti - tx) / N; if (tx < x0 || ty < y0 || tx >= x0 + CS || ty >= y0 + CS) continue; g[(ty - y0) * CS + tx - x0] = v; }
+    }
     const cell = { g, o, base: o.slice() };
     const pe = W.pending && W.pending.get(key); // 불러온 저장에서 바뀐 칸
     if (pe) { for (let k = 0; k < pe.length; k += 2) o[pe[k]] = pe[k + 1]; W.pending.delete(key); }
     return cell;
   }
+  // 무월리: 오두막 동쪽의 버려진 마을 (회상 속 마을과 같은 배치 — 집 다섯 채 · 광장 · 게시판 · 남쪽 길 끝의 트럭)
+  function buildVillage() {
+    const cx = HOME + 40, cy = HOME + 2, r = G.rng(((W.seed * 7 + 991) >>> 0) || 1), tiles = new Map(), gnd = new Map();
+    const V = W.village = { cx, cy, R: 26, tiles, gnd, houses: [] };
+    const setT = (x, y, o, g) => { const i = W.idx(x, y); if (o != null) tiles.set(i, o); if (g != null) gnd.set(i, g); };
+    // 마을 터: 나무 · 바위를 걷어 내고 (덤불은 군데군데 남김) 물은 메움
+    for (let y = cy - 26; y <= cy + 34; y++) for (let x = cx - 24; x <= cx + 24; x++) {
+      const e = ((x - cx) / 24) ** 2 + ((y - cy - 4) / 30) ** 2; if (e > 1) continue;
+      const gg = groundAt(x, y, 0), h = G.hash(x, y, W.seed + 515);
+      setT(x, y, e > 0.7 && h < 0.12 ? 1 : h > 0.93 ? 3 : h > 0.91 ? 12 : 0, gg === GR.water || gg === GR.sand ? GR.grass : (h < 0.35 ? GR.dirt : null));
+    }
+    // 광장 + 남쪽으로 난 흙길
+    for (let y = cy - 4; y <= cy + 5; y++) for (let x = cx - 5; x <= cx + 5; x++) if (Math.hypot(x - cx, (y - cy) * 1.1) < 5.5) setT(x, y, 0, GR.dirt);
+    for (let y = cy + 3; y <= cy + 34; y++) for (let x = cx - 1; x <= cx + 1; x++) setT(x + Math.round(Math.sin(y * 0.2) * 1.2), y, 0, GR.dirt);
+    // 무너진 집 다섯 채
+    for (const [dx, dy, w, h] of [[-14, -10, 7, 6], [7, -11, 7, 6], [-15, 6, 7, 6], [8, 6, 7, 6], [-5, -21, 10, 7]]) {
+      const x0 = cx + dx, y0 = cy + dy;
+      for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) {
+        const edge = x === x0 || y === y0 || x === x0 + w - 1 || y === y0 + h - 1, door = y === y0 + h - 1 && x === x0 + (w >> 1);
+        setT(x, y, edge && !door && r() > 0.16 ? 7 : 0, GR.floor);
+      }
+      const inner = () => W.idx(x0 + 1 + ((r() * (w - 2)) | 0), y0 + 1 + ((r() * (h - 2)) | 0));
+      const put = (t) => { for (let k = 0; k < 8; k++) { const i = inner(); if (!tiles.get(i)) { tiles.set(i, t); return; } } };
+      put(5); if (r() < 0.6) put(6); if (r() < 0.5) put(5);
+      V.houses.push({ x0, y0, w, h, home: false, tiles: new Map() });
+    }
+    const H = V.houses;
+    // 집 문 앞에서 광장까지 흙길
+    for (const h of H) { let x = h.x0 + (h.w >> 1), y = h.y0 + h.h; for (let k = 0; k < 40 && Math.hypot(x - cx, y - cy) > 4; k++) { setT(x, y, 0, GR.dirt); if (r() < 0.5) setT(x + 1, y, 0, GR.dirt); if (Math.abs(x - cx) > Math.abs(y - cy)) x += Math.sign(cx - x); else y += Math.sign(cy - y); } }
+    // 집마다 마당 울타리 (군데군데 빠짐)
+    for (const h of H) { const fy = h.y0 + h.h + 2, fx0 = h.x0 - 1, fx1 = h.x0 + h.w; for (let x = fx0; x <= fx1; x++) if (x !== h.x0 + (h.w >> 1) && x !== h.x0 + (h.w >> 1) + 1 && r() > 0.3) setT(x, fy, 37); for (let y = h.y0 + h.h; y < fy; y++) { if (r() > 0.3) setT(fx0, y, 37); if (r() > 0.3) setT(fx1, y, 37); } }
+    setT(cx - 3, cy - 2, 38); // 광장의 마른 우물
+    tiles.set(W.idx(H[2].x0 + 1, H[2].y0 + 1), 8); // 아이가 숨어 있던 사물함
+    for (const k of [0, 1, 3]) tiles.set(W.idx(H[k].x0 + H[k].w - 2, H[k].y0 + 1), 9); // 대원들이 뒤졌던 상자들
+    tiles.set(W.idx(H[4].x0 + 2, H[4].y0 + 2), 9);
+    // 게시판 · 표지석 · 트럭 잔해
+    setT(cx + 4, cy + 4, 34); setT(cx + 3, cy + 15, 36);
+    const tx = cx + 4, ty = cy + 27; setT(tx, ty, 33); for (const ax of [-1, 1]) setT(tx + ax, ty, 35);
+    V.truck = { x: tx, y: ty };
+    for (const R of H) W.ruins.push(R);
+  }
+  W.inVillage = (x, y) => W.village && ((x - W.village.cx) / 24) ** 2 + ((y - W.village.cy - 4) / 30) ** 2 < 1;
   // 폐허: 28×28칸 격자마다 하나 있을 수도 (항상 같은 자리)
   function ruinAt(rx, ry) {
     const key = ry * 4096 + rx; if (W.ruinCache.has(key)) return W.ruinCache.get(key);
     let R = null; const r = G.rng((G.hash(rx, ry, W.seed + 333) * 4294967296) >>> 0);
     if (r() < 0.55) {
       const w = 6 + ((r() * 7) | 0), h = 5 + ((r() * 6) | 0), x0 = rx * RC + 1 + ((r() * (RC - w - 2)) | 0), y0 = ry * RC + 1 + ((r() * (RC - h - 2)) | 0);
-      if (Math.hypot(x0 + w / 2 - HOME, y0 + h / 2 - HOME) > 20) {
+      if (Math.hypot(x0 + w / 2 - HOME, y0 + h / 2 - HOME) > 20 && !(W.village && Math.hypot(x0 + w / 2 - W.village.cx, y0 + h / 2 - W.village.cy - 4) < 40)) {
         let wet = 0; for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const gg = groundAt(x, y, W.biome(x, y)); if (gg === GR.water || gg === GR.ice) wet++; }
         if (wet <= 3) R = buildRuin(x0, y0, w, h, r, false);
       }
@@ -152,6 +206,7 @@
   W.o = (i) => { const x = i % N; return W.ot(x, (i - x) / N); };
   W.so = (i, v) => { const x = i % N, y = (i - x) / N; if (W.inside(x, y)) cellAt(x, y).o[((y & 31) << 5) | (x & 31)] = v; };
   W.def = (x, y) => O[W.ot(x, y)];
+  W.setG = (x, y, v) => { if (W.inside(x, y)) cellAt(x, y).g[((y & 31) << 5) | (x & 31)] = v; }; // 바닥 바꾸기 (회상 속 마을을 지을 때)
   // 사람이 못 지나가는 칸 (문은 사람은 지나감)
   W.solid = function (x, y, who) {
     if (!W.inside(x, y)) return true;
@@ -413,6 +468,8 @@
       case 'campfire': s = dt.fuel > 0 ? S.campfire[fr] : S.campfire[0]; break;
       case 'lamp': s = S.lamp[dt.fuel > 0 ? 1 : 0]; break; case 'uvlamp': s = S.lamp[dt.fuel > 0 ? 1 : 0]; break;
       case 'trap': s = S.trap[dt.shut ? 1 : 0]; break; case 'lure': s = S.lure[dt.on > 0 && fr ? 1 : 0]; break;
+      case 'fence': s = S.fence[v % 2]; break; case 'well': s = S.well; break;
+      case 'truck': s = S.truckWreck; break; case 'board': s = S.boardTorn; break; case 'sign': s = S.villageSign; break;
       case 'bench': s = S.bench; break; case 'lab': s = S.lab; break; case 'bed': s = S.bed; break; case 'chest': s = S.chest; break; case 'cage': s = S.cage; break;
     }
     if (!s) return;

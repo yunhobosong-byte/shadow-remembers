@@ -70,15 +70,16 @@
   const SOFT = (() => { const n = 64, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'), g = x.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,0.9)'); g.addColorStop(1, 'rgba(0,0,0,0)'); x.fillStyle = g; x.fillRect(0, 0, n, n); return c; })();
   const buf = document.createElement('canvas'), bx = buf.getContext('2d');
   // 어둠을 덮기 전: 색을 빼고 차갑게 + 흐르는 안개 — 단, 불빛 안은 예전처럼 따뜻하고 선명하게
-  L.atmos = function (ctx, camX, camY, t) {
+  L.atmos = function (ctx, camX, camY, t, amt) {
+    amt = amt === undefined ? 1 : amt; if (amt <= 0.01) return;
     if (buf.width !== G.VW || buf.height !== G.VH) { buf.width = G.VW; buf.height = G.VH; }
     bx.globalCompositeOperation = 'copy'; bx.globalAlpha = 1; bx.drawImage(ctx.canvas, 0, 0, G.VW, G.VH, 0, 0, G.VW, G.VH);
-    bx.globalCompositeOperation = 'saturation'; bx.globalAlpha = 0.42; bx.fillStyle = 'hsl(0,0%,50%)'; bx.fillRect(0, 0, G.VW, G.VH); // 채도 절반
-    bx.globalCompositeOperation = 'multiply'; bx.globalAlpha = 1; bx.fillStyle = 'rgb(176,190,184)'; bx.fillRect(0, 0, G.VW, G.VH); // 흐리고 푸르스름하게
+    bx.globalCompositeOperation = 'saturation'; bx.globalAlpha = 0.42 * amt; bx.fillStyle = 'hsl(0,0%,50%)'; bx.fillRect(0, 0, G.VW, G.VH); // 채도 절반
+    bx.globalCompositeOperation = 'multiply'; bx.globalAlpha = 1; bx.fillStyle = `rgb(${Math.round(255 - 79 * amt)},${Math.round(255 - 65 * amt)},${Math.round(255 - 71 * amt)})`; bx.fillRect(0, 0, G.VW, G.VH); // 흐리고 푸르스름하게
     bx.globalCompositeOperation = 'source-over';
     const n = FOG.width;
     for (const [sp, a, sc] of [[6, 0.55, 1], [11, 0.4, 1.6]]) { // 두 겹이 다른 속도로 흐름
-      bx.globalAlpha = a; const w = n * sc, ox = -(((camX * 0.9 + t * sp) % w) + w) % w, oy = -(((camY * 0.9 + t * sp * 0.35) % w) + w) % w;
+      bx.globalAlpha = a * amt; const w = n * sc, ox = -(((camX * 0.9 + t * sp) % w) + w) % w, oy = -(((camY * 0.9 + t * sp * 0.35) % w) + w) % w;
       for (let X = ox; X < G.VW; X += w) for (let Y = oy; Y < G.VH; Y += w) bx.drawImage(FOG, Math.round(X), Math.round(Y), w, w);
     }
     // 불빛 자리를 지움 → 아래의 원래 장면(밝고 따뜻한 색)이 드러남

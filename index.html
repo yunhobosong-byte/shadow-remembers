@@ -24,6 +24,10 @@
   <div id="esc-hint"><kbd>Esc</kbd> 메뉴</div>
 </div>
 <div id="vignette"></div>
+<div id="mdlg" class="hidden"><div class="who"></div><div class="tx"></div><div class="nx"></div></div>
+<div id="mobj" class="hidden"></div>
+<div id="voice"><div class="vt"></div><div class="vs"></div></div>
+<div id="ach-toast" class="hidden"><div class="ah">업적</div><div class="an"></div><div class="ad"></div></div>
 <div id="banner"><div class="big"></div><div class="small"></div></div>
 <div id="fade"></div>
 <div id="story" class="hidden"><div class="ch"></div><div class="lines"></div><div class="next">아무 키나 눌러 계속 · Esc 건너뛰기</div></div>
@@ -39,6 +43,9 @@
     <button id="btn-cont" class="hidden">이어하기</button>
     <button id="btn-new">새 게임</button>
     <button id="btn-load" class="hidden">불러오기</button>
+    <button id="btn-memory" class="hidden">회상 다시 보기</button>
+    <button id="btn-ach">업적</button>
+    <button id="btn-dev" class="hidden">스토리만 플레이 (개발)</button>
     <button id="btn-help">조작법</button>
     <button id="btn-opt">설정</button>
   </div>
@@ -49,9 +56,13 @@
 <script src="js/sprites.js"></script>
 <script src="js/world.js"></script>
 <script src="js/light.js"></script>
+<script src="js/sfxdata.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/monster.js"></script>
 <script src="js/story.js"></script>
+<script src="js/memory.js"></script>
+<script src="js/ach.js"></script>
+<script src="js/evidence.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>

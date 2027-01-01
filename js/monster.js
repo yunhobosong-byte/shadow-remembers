@@ -50,29 +50,66 @@
   }
   MN.los = los;
 
-  // 길찾기 (BFS, 괴물 주변 70칸): 견디지 못할 만큼 밝은 칸은 피해서 돌아감 · 지은 벽은 부수고 지나갈 수 있음
+  // 길찾기 (A*, 괴물 주변 70칸, 8방향): 장애물을 돌아가는 가장 짧은 길
+  //  · 견딜 수 있는 빛은 장애물이 아님 (조금 돌아가도 되면 어두운 쪽을 고름)
+  //  · 견디지 못할 빛만 벽처럼 피함 — 이미 그런 빛 속에 있으면 가장 빨리 빠져나가는 길을 찾음
+  //  · 지은 벽 · 문은 부수는 시간만큼 비싼 길 (돌아가는 게 더 길면 부수고 지나감)
   function findPath(m, tx, ty) {
-    const W = G.world, R = 35, ox = Math.floor(m.x / TS) - R, oy = Math.floor(m.y / TS) - R, S = R * 2 + 1;
-    const sx = R, sy = R, gx = Math.floor(tx / TS) - ox, gy = Math.floor(ty / TS) - oy;
-    const prev = new Int32Array(S * S).fill(-1), seen = new Uint8Array(S * S);
-    const q = [sy * S + sx]; seen[sy * S + sx] = 1; let best = sy * S + sx, bd = 1e9;
+    const W = G.world, R = 35, ox = Math.floor(m.x / TS) - R, oy = Math.floor(m.y / TS) - R, S = R * 2 + 1, NN = S * S;
+    const sx = R, sy = R, gx = G.clamp(Math.floor(tx / TS) - ox, 0, S - 1), gy = G.clamp(Math.floor(ty / TS) - oy, 0, S - 1);
     const hk = m.mode === 'chase' ? 0 : 0.45; // 손에 든 등불: 쫓을 때는 무시하고 덮침, 평소엔 조금 꺼림
+    const tol = m.stats.tol + 0.05, flee = m.mode === 'flee';
     const avoidTrap = m.mem.traps >= 2 && Math.random() < Math.min(0.85, m.mem.traps * 0.3);
-    for (let qi = 0; qi < q.length && qi < 5000; qi++) {
-      const c = q[qi], cx = c % S, cy = (c / S) | 0;
-      const dd = Math.abs(cx - gx) + Math.abs(cy - gy); if (dd < bd) { bd = dd; best = c; } if (dd === 0) break;
-      for (const [ddx, ddy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const lightAt = (wx, wy) => G.light.at((wx + 0.5) * TS, (wy + 0.5) * TS, true, hk);
+    const startLit = !flee && lightAt(ox + sx, oy + sy) > tol;
+    // 칸 비용 (한 번만 계산): -1 = 못 지나감
+    const cost = new Float32Array(NN).fill(NaN);
+    const cellCost = (n) => {
+      if (!isNaN(cost[n])) return cost[n];
+      const nx = n % S, ny = (n / S) | 0, wx = ox + nx, wy = oy + ny, d = W.def(wx, wy); let c = 1;
+      if (W.solid(wx, wy, 'monster')) { if (d && d.built) c += 6 + ((W.data.get(W.idx(wx, wy)) || {}).hp || 40) / 8; else return (cost[n] = -1); }
+      if (avoidTrap && d && d.trap && !(W.data.get(W.idx(wx, wy)) || {}).shut) { learn(m, 'trap', '그것이 덫의 냄새를 익혔다. 같은 자리 덫은 피해 간다. 덫을 옮기거나 다른 방법을 써라.'); return (cost[n] = -1); }
+      if (!flee && !(nx === gx && ny === gy)) {
+        const L = lightAt(wx, wy);
+        if (L > tol) { if (!startLit) return (cost[n] = -1); c += 40; } // 견디지 못할 빛
+        else if (L > 0.05) c += L / Math.max(0.05, tol) * 0.8; // 견딜 수 있는 빛: 조금만 꺼림
+      }
+      return (cost[n] = c);
+    };
+    const g = new Float32Array(NN).fill(Infinity), prev = new Int32Array(NN).fill(-1), closed = new Uint8Array(NN);
+    const H = (n) => { const dx = Math.abs(n % S - gx), dy = Math.abs(((n / S) | 0) - gy); return Math.max(dx, dy) + 0.414 * Math.min(dx, dy); };
+    const heap = [], push = (n, f) => { heap.push([f, n]); let i = heap.length - 1; while (i > 0) { const pi = (i - 1) >> 1; if (heap[pi][0] <= heap[i][0]) break; [heap[pi], heap[i]] = [heap[i], heap[pi]]; i = pi; } };
+    const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = i * 2 + 1, r = l + 1; let k = i; if (l < heap.length && heap[l][0] < heap[k][0]) k = l; if (r < heap.length && heap[r][0] < heap[k][0]) k = r; if (k === i) break; [heap[k], heap[i]] = [heap[i], heap[k]]; i = k; } } return top[1]; };
+    const st = sy * S + sx, goal = gy * S + gx; g[st] = 0; push(st, H(st));
+    let best = st, bh = H(st), it = 0;
+    const DIRS = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.414], [1, -1, 1.414], [-1, 1, 1.414], [-1, -1, 1.414]];
+    while (heap.length && it++ < 6000) {
+      const c = pop(); if (closed[c]) continue; closed[c] = 1;
+      const h = H(c); if (h < bh) { bh = h; best = c; } if (c === goal) { best = c; break; }
+      const cx = c % S, cy = (c / S) | 0;
+      for (const [ddx, ddy, w] of DIRS) {
         const nx = cx + ddx, ny = cy + ddy; if (nx < 0 || ny < 0 || nx >= S || ny >= S) continue;
-        const n = ny * S + nx; if (seen[n]) continue;
-        const wx = ox + nx, wy = oy + ny, d = W.def(wx, wy);
-        if (W.solid(wx, wy, 'monster') && !(d && d.built)) continue; // 지은 것은 부수고 지나감
-        if (G.light.at((wx + 0.5) * TS, (wy + 0.5) * TS, true, hk) > m.stats.tol + 0.05 && !(nx === gx && ny === gy)) continue;
-        if (avoidTrap && d && d.trap && !(W.data.get(W.idx(wx, wy)) || {}).shut) { learn(m, 'trap', '그것이 덫의 냄새를 익혔다. 같은 자리 덫은 피해 간다. 덫을 옮기거나 다른 방법을 써라.'); continue; }
-        seen[n] = 1; prev[n] = c; q.push(n);
+        const n = ny * S + nx; if (closed[n]) continue;
+        const cc = cellCost(n); if (cc < 0) continue;
+        if (ddx && ddy && (cellCost(cy * S + nx) < 0 || cellCost(ny * S + cx) < 0)) continue; // 모서리를 비스듬히 뚫고 가지 않음
+        const ng = g[c] + w * cc; if (ng < g[n]) { g[n] = ng; prev[n] = c; push(n, ng + H(n)); }
       }
     }
-    const path = []; let c = best;
-    while (c !== -1 && c !== sy * S + sx) { path.unshift({ x: (ox + c % S + 0.5) * TS, y: (oy + ((c / S) | 0) + 0.5) * TS }); c = prev[c]; }
+    const cells = []; let c = best;
+    while (c !== -1 && c !== st) { cells.unshift(c); c = prev[c]; }
+    // 길 다듬기: 곧게 갈 수 있는 칸은 건너뜀 (계단처럼 꺾지 않고 사선 · 직선으로)
+    const free = (n) => { const k = cellCost(n); return k >= 0 && k < 3; };
+    const straight = (a, b) => {
+      const ax = a % S + 0.5, ay = ((a / S) | 0) + 0.5, bx = b % S + 0.5, by = ((b / S) | 0) + 0.5, L = Math.hypot(bx - ax, by - ay), n = Math.ceil(L * 3);
+      for (let i = 1; i < n; i++) { const x = ax + (bx - ax) * i / n, y = ay + (by - ay) * i / n; for (const [ex, ey] of [[0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]]) if (!free(Math.floor(y + ey) * S + Math.floor(x + ex))) return false; }
+      return true;
+    };
+    const path = []; let from = st, i = 0;
+    while (i < cells.length) {
+      let j = i; while (j + 1 < cells.length && j - i < 12 && straight(from, cells[j + 1])) j++;
+      if (!free(cells[j])) j = i; // 부술 벽 · 빛 속 칸은 그 칸 그대로 들름
+      path.push({ x: (ox + cells[j] % S + 0.5) * TS, y: (oy + ((cells[j] / S) | 0) + 0.5) * TS }); from = cells[j]; i = j + 1;
+    }
     return path;
   }
 
@@ -184,6 +221,8 @@
           else m.target = near;
         }
       }
+      // 회상 속: 나만이 아니라 대원들도 노림 (가장 가까운 사람에게 다가감)
+      if (game.memory && G.memory.prey && m.mode !== 'flee' && m.mode !== 'lure') { const q = G.memory.prey(m, p); if (q) { m.target = { x: q.x, y: q.y }; if (m.mode === 'search') m.mode = 'stalk'; } }
       // 길 다시 찾기
       if (m.target) { m.path = findPath(m, m.target.x, m.target.y); }
     }
@@ -206,27 +245,44 @@
         if (L < 2) m.path.shift(); else { m.x += dx / L * Math.min(L, sp * dt); m.y += dy / L * Math.min(L, sp * dt); m.dir = dx < 0 ? -1 : 1; }
         // 덫 밟기
         const cx = Math.floor(m.x / TS), cy = Math.floor(m.y / TS), cd = W.def(cx, cy);
-        if (cd && cd.trap) { const td = W.data.get(W.idx(cx, cy)); if (td && !td.shut) { td.shut = true; m.stun = 6; m.mem.traps++; m.mode = 'trapped'; G.audio.play('snap', d, pan); G.audio.play('growl', d, pan); game.dropTrace(m.x, m.y, 1); game.journal('그것이 덫에 걸렸다! 잠깐 움직이지 못한다.'); } }
+        if (cd && cd.trap) { const td = W.data.get(W.idx(cx, cy)); if (td && !td.shut) { td.shut = true; m.stun = 6; m.mem.traps++; if (G.game.ach && !G.game.memory) G.game.ach('trap'); m.mode = 'trapped'; G.audio.play('snap', d, pan); G.audio.play('growl', d, pan); game.dropTrace(m.x, m.y, 1); game.journal('그것이 덫에 걸렸다! 잠깐 움직이지 못한다.'); } }
         if (cd && cd.cage) { m.mode = 'caged'; game.captured(m, cx, cy); return; }
       }
     }
     if (m.mode === 'flee') { m.fleeT -= dt; if (m.fleeT <= 0) m.mode = m.lastSeen && m.t - m.lastSeenT < 10 ? 'search' : 'stalk'; m.searchList = null; m.t0 = m.t; }
+    // 끼임 감지: 움직여야 하는데 2초 동안 거의 안 움직였으면 → 직접 빠져나오기, 그래도 안 되면 어둠 속으로 사라졌다 다른 곳에 나타남
+    m.chkT = (m.chkT || 0) - dt;
+    if (m.chkT <= 0) {
+      m.chkT = 2;
+      const moved = m.chkX == null ? 99 : Math.hypot(m.x - m.chkX, m.y - m.chkY);
+      const shouldMove = m.mode !== 'ambush' && m.mode !== 'break' && m.mode !== 'caged' && m.mode !== 'trapped' && m.stun <= 0 && (m.path.length > 0 || here > m.stats.tol); // 갈 길이 남았거나 빛 속에 있는데 제자리면 낀 것
+      m.stuck = shouldMove && moved < 6 ? (m.stuck || 0) + 2 : 0;
+      m.chkX = m.x; m.chkY = m.y;
+      if (m.stuck >= 4) { game.puff(m.x, m.y - 10); m.stuck = 0; m.path = []; if (MN.spawn(m, p)) m.mem.nights--; m.mode = 'stalk'; m.target = null; }
+    }
+    if (m.stuck >= 2 && !m.path.length) { // 길이 없으면 빛 반대쪽(또는 목표 쪽)으로 그냥 밀고 나감
+      let vx = 0, vy = 0;
+      for (const s of G.light.list) { if (s.vis) continue; const k = Math.hypot(s.x - m.x, s.y - m.y); if (k < s.r * 1.2) { vx += (m.x - s.x) / (k + 1); vy += (m.y - s.y) / (k + 1); } }
+      if (!vx && !vy && m.target) { vx = m.target.x - m.x; vy = m.target.y - m.y; }
+      const L = Math.hypot(vx, vy); if (L > 0) { const nx2 = m.x + vx / L * m.stats.stalk * dt, ny2 = m.y + vy / L * m.stats.stalk * dt; if (!W.solid(Math.floor(nx2 / TS), Math.floor(ny2 / TS), 'monster')) { m.x = nx2; m.y = ny2; m.dir = vx < 0 ? -1 : 1; } }
+    }
     // 발소리 · 숨소리
     m.stepT = (m.stepT || 0) - dt;
-    if (m.stepT <= 0) { m.stepT = m.mode === 'chase' ? 0.32 : 0.55; if (m.path.length && m.mode !== 'ambush') G.audio.play('step', d, pan); }
+    if (m.stepT <= 0) { m.stepT = m.mode === 'chase' ? 0.32 : 0.55; if (m.path.length && m.mode !== 'ambush') { m.stepN = (m.stepN || 0) + 1; G.audio.play('step', d, pan); if (m.gen >= 2 && m.stepN % 2 === 0) setTimeout(() => G.audio.play('drag', d, pan), 140); } } // 2세대부터: 도윤처럼 왼발을 끎
     m.brT = (m.brT || 0) - dt;
     if (m.brT <= 0) { m.brT = 3 + Math.random() * 3; if (d < 160) G.audio.play('breath', d, pan); }
     // 속삭임 · 관절 꺾이는 소리 (가까이서 노릴 때)
     m.wsT = (m.wsT || 4) - dt;
-    if (m.wsT <= 0) { m.wsT = 5 + Math.random() * 6; if (d < 260 && m.mode !== 'chase') G.audio.play(Math.random() < 0.5 ? 'whisper' : 'click', d, pan); }
+    if (m.wsT <= 0) { m.wsT = 5 + Math.random() * 6; if (d < 260 && m.mode !== 'chase') { if (d > 50 && G.game.isNight() && Math.random() < 0.55) G.game.voice(m, d, pan); else G.audio.play(Math.random() < 0.5 ? 'whisper' : 'twitch', d, pan); } }
     // 경련 (가끔 고개가 꺾임)
     m.twitch = Math.max(0, (m.twitch || 0) - dt);
-    if (m.twitch <= 0 && Math.random() < dt * 0.35) { m.twitch = 0.35; if (d < 200) G.audio.play('click', d, pan); }
+    if (m.twitch <= 0 && Math.random() < dt * 0.35) { m.twitch = 0.35; if (d < 200) G.audio.play('twitch', d, pan); }
     // 잡기
     if (d < 17 && !p.hidden && m.mode !== 'flee' && !p.dead) {
       game.caught(m);
       m.mode = 'flee'; m.fleeT = 6; m.mem.catches++;
     }
+    if (game.memory && G.memory.npcNear && m.mode !== 'flee') { const k = G.memory.npcNear(m, 17); if (k) { G.memory.npcCaught(k, m); m.mode = 'flee'; m.fleeT = 6; } }
   };
 
   // 그리기: 쫓을 때는 네 발로 기어 옴 · 가끔 고개가 꺾임 · 가까우면 팔을 벌림
@@ -242,7 +298,16 @@
     if (!m.alive) return;
     const set = MN.sprites(m.gen), ps = pose(m, G.game.p), K = G.K;
     const s = ps.crawl ? set.crawl[ps.f] : set.stand[ps.f];
-    const X = Math.round(m.x * K - camX - s.width / 2), Y = Math.round(m.y * K - camY - s.height + 3);
+    // 벽 옆에 서면 넓은 몸(다리)이 벽을 파고들어 보임 → 그림만 벽 반대쪽으로 살짝 밀어서 그림 (판정 위치는 그대로)
+    const W = G.world, hw = (ps.crawl ? 17 : 13), ty = Math.floor(m.y / TS);
+    const solidX = (x) => W.solid(Math.floor(x / TS), ty, 'monster') || W.solid(Math.floor(x / TS), ty - 1, 'monster');
+    let want = 0;
+    const L = solidX(m.x - hw), R = solidX(m.x + hw);
+    if (L && !R) want = (Math.floor((m.x - hw) / TS) + 1) * TS + hw - m.x;
+    else if (R && !L) want = Math.floor((m.x + hw) / TS) * TS - hw - m.x;
+    want = Math.max(-TS * 0.6, Math.min(TS * 0.6, want));
+    m.ox = (m.ox || 0) + (want - (m.ox || 0)) * 0.25;
+    const X = Math.round((m.x + m.ox) * K - camX - s.width / 2), Y = Math.round(m.y * K - camY - s.height + 3);
     ctx.save(); if (m.dir < 0) { ctx.translate(X * 2 + s.width, 0); ctx.scale(-1, 1); }
     if (m.mode === 'caged') ctx.globalAlpha = 0.8;
     // 몸 주위 일렁이는 어둠
@@ -256,11 +321,11 @@
     const d = Math.hypot(p.x - m.x, p.y - m.y); if (d > 190) return;
     const a = G.clamp(1 - d / 190, 0, 1) * (m.mode === 'chase' ? 1 : 0.75) * (Math.random() < 0.04 ? 0 : 1); // 가끔 깜빡임
     const K = G.K, e = m._eye || {}, dir = m.dir < 0 ? -1 : 1;
-    const X = Math.round(m.x * K - camX), Y = Math.round(m.y * K - camY);
+    const X = Math.round((m.x + (m.ox || 0)) * K - camX), Y = Math.round(m.y * K - camY);
     const col = m.gen >= 3 ? `rgba(156,243,255,${a})` : `rgba(255,150,180,${a})`, glow = m.gen >= 3 ? `rgba(156,243,255,${a * 0.25})` : `rgba(255,90,130,${a * 0.25})`;
     // 그림에 기록해 둔 눈 위치 (좌우 뒤집기 반영)
     const set = MN.sprites(m.gen), s = e.crawl ? set.crawl[e.f || 0] : set.stand[e.f || 0], pts = (e.crawl ? set.eyes.crawl : set.eyes.stand)[e.f || 0] || [];
-    const X0 = Math.round(m.x * K - camX - s.width / 2), Y0 = Math.round(m.y * K - camY - s.height + 3);
+    const X0 = Math.round((m.x + (m.ox || 0)) * K - camX - s.width / 2), Y0 = Math.round(m.y * K - camY - s.height + 3);
     for (const [ox, oy] of pts) { const ex = dir > 0 ? X0 + ox : X0 + s.width - 1 - ox, ey = Y0 + oy; ctx.fillStyle = glow; ctx.fillRect(ex - 1, ey - 1, 3, 3); ctx.fillStyle = col; ctx.fillRect(ex, ey, 1, 1); }
   };
   const sprCache = {};

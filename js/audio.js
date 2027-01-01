@@ -9,12 +9,95 @@
   A.init = function () {
     if (C) { if (C.state === 'suspended') C.resume(); return; }
     try { C = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { return; }
-    master = C.createGain(); master.gain.value = A.vol; master.connect(C.destination);
+    master = C.createGain(); master.gain.value = A.vol * A.sfx; master.connect(C.destination);
     // 바람 (계속)
     const n = noiseBuf(2), s = C.createBufferSource(); s.buffer = n; s.loop = true;
     const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 380;
     wind = C.createGain(); wind.gain.value = 0.05; s.connect(f); f.connect(wind); wind.connect(master); s.start();
+    initMonsterFx();
   };
+  // ---------------------------------------------------------------
+  // 괴물 소리: 녹음을 낮게 늘어뜨리고, 겹치고, 살짝 찢어지게 왜곡하고, 긴 울림을 붙임
+  // (녹음은 js/sfxdata.js 안에 있어서 파일로 열어도 가공 가능)
+  // ---------------------------------------------------------------
+  const MB = {}; let verb = null, verbIn = null, crush = null, mbus = null;
+  A._mb = MB; // 점검용
+  function initMonsterFx() {
+    // 숲속 울림: 3.2초 동안 잦아드는 잡음으로 만든 공간
+    const len = Math.floor(C.sampleRate * 3.2), ir = C.createBuffer(2, len, C.sampleRate);
+    for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const u = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - u, 2.6) * (i < 400 ? i / 400 : 1); } }
+    // 여러 겹이 한꺼번에 나도 귀가 찢어지지 않게 괴물 소리 전용 음량 제한
+    mbus = C.createDynamicsCompressor(); mbus.threshold.value = -16; mbus.knee.value = 8; mbus.ratio.value = 6; mbus.attack.value = 0.004; mbus.release.value = 0.25; mbus.connect(master);
+    verb = C.createConvolver(); verb.buffer = ir;
+    const vf = C.createBiquadFilter(); vf.type = 'lowpass'; vf.frequency.value = 2600;
+    const vg = C.createGain(); vg.gain.value = 0.9;
+    verbIn = C.createGain(); verbIn.connect(verb); verb.connect(vf); vf.connect(vg); vg.connect(mbus);
+    // 찢어지는 느낌의 왜곡 곡선
+    crush = new Float32Array(1024); for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; crush[i] = Math.tanh(x * 3.2) * 0.9; }
+    // 하나씩 차례로 풀기 (한꺼번에 풀면 시작할 때 버벅임)
+    const D = G.SFXDATA || {}, jobs = [];
+    for (const n in D) D[n].forEach((b64, k) => jobs.push([n, k, b64]));
+    const next = () => {
+      const j = jobs.shift(); if (!j) return; const [n, k, b64] = j;
+      const bin = atob(b64), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      C.decodeAudioData(u8.buffer, (buf) => {
+        (MB[n] = MB[n] || [])[k] = buf;
+        if (n === 'whisper') { // 거꾸로 돌린 속삭임: 말 같지만 알아들을 수 없음
+          const r = C.createBuffer(buf.numberOfChannels, buf.length, buf.sampleRate);
+          for (let ch = 0; ch < buf.numberOfChannels; ch++) { const a = buf.getChannelData(ch), o = r.getChannelData(ch); for (let i = 0; i < a.length; i++) o[i] = a[a.length - 1 - i]; }
+          (MB.whisperRev = MB.whisperRev || [])[k] = r;
+        }
+        next();
+      }, () => next());
+    };
+    next();
+  }
+  const pickB = (n) => { const l = (MB[n] || []).filter(Boolean); return l.length ? l[Math.floor(Math.random() * l.length)] : null; };
+  // 녹음 한 겹: rate(느릴수록 낮고 크게), vol, pan, wet(울림), dist(왜곡), lp(먹먹함), at(지연)
+  function layer(buf, o) {
+    if (!buf) return 0;
+    const t = C.currentTime + (o.at || 0), src = C.createBufferSource(); src.buffer = buf; src.playbackRate.value = o.rate || 1;
+    let node = src;
+    if (o.dist) { const ws = C.createWaveShaper(); ws.curve = crush; ws.oversample = '2x'; const pre = C.createGain(); pre.gain.value = 1 + o.dist * 3; node.connect(pre); pre.connect(ws); node = ws; }
+    const f = C.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = o.lp || 9000; node.connect(f);
+    const g = C.createGain(); g.gain.value = o.vol; f.connect(g);
+    if (C.createStereoPanner) { const p = C.createStereoPanner(); p.pan.value = G.clamp(o.pan || 0, -1, 1); g.connect(p); p.connect(mbus); } else g.connect(mbus);
+    if (o.wet) { const w = C.createGain(); w.gain.value = o.vol * o.wet; f.connect(w); w.connect(verbIn); }
+    src.start(t); return buf.duration / (o.rate || 1);
+  }
+  // 괴물 소리 재생. 멀수록 먹먹하고 울림이 큼 → 어둠 어딘가에서 들리는 느낌
+  function monsterSound(name, v, pan) {
+    if (!verb || !MB[name] || !A.on) return false;
+    pan = +pan || 0;
+    const far = 1 - v, lp = 9000 - far * 7000, wet = 0.35 + far * 0.9, r = (a, b) => a + Math.random() * (b - a);
+    switch (name) {
+      case 'growl': { // 낮게 늘어뜨린 으르렁 두 겹 + 땅이 울리는 저음
+        const d = layer(pickB('growl'), { rate: r(0.66, 0.8), vol: 0.95 * v, pan, wet, dist: 0.35, lp });
+        layer(pickB('growl'), { rate: r(0.45, 0.52), vol: 0.6 * v, pan: -pan * 0.3, wet, dist: 0.6, lp: lp * 0.6, at: 0.04 });
+        tone(52, 30, Math.min(2.2, d * 0.9), 0.22 * v, 'sine', pan); break;
+      }
+      case 'stinger': { // 나를 찾았을 때: 찢어지는 비명 + 아래로 깔리는 포효 + 불협 고음
+        layer(pickB('stinger'), { rate: r(0.86, 0.96), vol: 1.0, pan, wet: 0.8, dist: 0.5 });
+        layer(pickB('scream'), { rate: r(0.55, 0.62), vol: 0.75, pan: 0, wet: 0.9, dist: 0.7, lp: 3000, at: 0.03 });
+        tone(1240, 1180, 1.4, 0.05, 'sawtooth'); tone(1311, 1250, 1.4, 0.05, 'sawtooth'); tone(58, 34, 1.6, 0.3, 'sine');
+        noise(1.1, 2600, 0.6, 0.25, 'bandpass'); break;
+      }
+      case 'scream': { // 잡혔을 때: 바로 귀 옆에서 세 겹
+        layer(pickB('scream'), { rate: r(0.78, 0.86), vol: 1.0, pan: 0, wet: 0.6, dist: 0.8 });
+        layer(pickB('stinger'), { rate: r(1.05, 1.15), vol: 0.6, pan: r(-0.4, 0.4), wet: 0.7, dist: 0.4, at: 0.05 });
+        layer(pickB('growl'), { rate: 0.42, vol: 0.8, pan: 0, wet: 0.5, dist: 1, lp: 1800 });
+        tone(48, 28, 2.0, 0.4, 'sine'); break;
+      }
+      case 'breath': // 느리고 젖은 숨, 어둠 속에서 울림
+        layer(pickB('breath'), { rate: r(0.58, 0.68), vol: 0.9 * v, pan, wet: wet + 0.2, dist: 0.2, lp: Math.min(lp, 2600) }); break;
+      case 'whisper': // 거꾸로 돌린 기괴한 소리, 대부분 울림만 들림
+        layer(pickB(Math.random() < 0.6 ? 'whisperRev' : 'whisper'), { rate: r(0.62, 0.8), vol: 0.75 * v, pan, wet: 1.2, lp: Math.min(lp, 4000) }); break;
+      case 'twitch': // 뼈마디 딱딱거림
+        layer(pickB('twitch'), { rate: r(0.7, 0.9), vol: 0.85 * v, pan, wet: wet * 0.6, lp }); break;
+      default: return false;
+    }
+    return true;
+  }
   function noiseBuf(sec) { const b = C.createBuffer(1, C.sampleRate * sec, C.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; return b; }
   let nb = null;
   function out(pan) { const g = C.createGain(); if (C.createStereoPanner) { const p = C.createStereoPanner(); p.pan.value = G.clamp(pan || 0, -1, 1); g.connect(p); p.connect(master); } else g.connect(master); return g; }
@@ -32,6 +115,34 @@
     const g = out(pan), e = C.createGain(); e.gain.setValueAtTime(vol, t); e.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(e); e.connect(g); o.start(t); o.stop(t + dur + 0.05);
   }
+  // 대원마다 다른 목소리 웅얼거림 (알아들을 수 없는 음절들: 성대 톱니파 → 두 개의 포먼트)
+  const VOICE = {
+    han: { f: 98, sp: 0.15, fm: [520, 1250], q: 6, vol: 0.09, jit: 0.12 },   // 대장: 낮고 느림
+    seo: { f: 196, sp: 0.12, fm: [650, 1700], q: 7, vol: 0.075, jit: 0.18 }, // 의무관: 차분한 중음
+    mina: { f: 230, sp: 0.09, fm: [760, 1950], q: 7, vol: 0.07, jit: 0.25 }, // 기록 담당: 빠름
+    kang: { f: 118, sp: 0.11, fm: [560, 1350], q: 5, vol: 0.09, jit: 0.3 },  // 공병: 거칠고 툭툭
+    doyun: { f: 140, sp: 0.1, fm: [600, 1500], q: 6, vol: 0.08, jit: 0.2 },  // 막내: 가볍게
+    kid: { f: 320, sp: 0.1, fm: [900, 2300], q: 8, vol: 0.06, jit: 0.3 },    // 아이: 높고 떨림
+  };
+  A.murmur = function (who, len) {
+    if (!C || !A.on) return; const v = VOICE[who]; if (!v) return;
+    const n = Math.max(2, Math.min(9, Math.round(len / 4))), t0 = C.currentTime + 0.02, g = out(0);
+    const o = C.createOscillator(); o.type = 'sawtooth';
+    const f1 = C.createBiquadFilter(), f2 = C.createBiquadFilter(), e = C.createGain();
+    f1.type = f2.type = 'bandpass'; f1.Q.value = v.q; f2.Q.value = v.q;
+    e.gain.setValueAtTime(0.0001, t0);
+    o.connect(f1); o.connect(f2); f1.connect(e); f2.connect(e); e.connect(g);
+    let t = t0;
+    for (let i = 0; i < n; i++) {
+      const d = v.sp * (0.7 + Math.random() * 0.6), p = v.f * (1 + (Math.random() - 0.5) * v.jit) * (i === n - 1 ? 0.86 : 1);
+      o.frequency.setValueAtTime(p, t); o.frequency.linearRampToValueAtTime(p * (0.92 + Math.random() * 0.12), t + d);
+      const a = 0.75 + Math.random() * 0.45; // 모음마다 포먼트가 조금씩 달라짐
+      f1.frequency.setValueAtTime(v.fm[0] * a, t); f2.frequency.setValueAtTime(v.fm[1] * (0.8 + Math.random() * 0.4), t);
+      e.gain.linearRampToValueAtTime(v.vol * 2.5, t + d * 0.25); e.gain.linearRampToValueAtTime(v.vol * 2.5 * 0.35, t + d * 0.8);
+      e.gain.linearRampToValueAtTime(0.0001, t + d); t += d + (Math.random() < 0.2 ? 0.06 : 0.012);
+    }
+    o.start(t0); o.stop(t + 0.05);
+  };
   // 서서히 커졌다 작아지는 잡음 (잎 스치는 소리 · 바람)
   function swell(dur, freq, q, vol, type, at, f2) {
     if (!C || !A.on) return; nb = nb || noiseBuf(1.5);
@@ -47,10 +158,10 @@
   function hinge(at, dur, f0, f1, vol) { const n = Math.floor(dur / 0.022); for (let i = 0; i < n; i++) { const u = i / n, f = f0 + (f1 - f0) * u + rnd(-25, 25); noise(0.03, f, 35, vol * (0.5 + Math.random() * 0.6) * Math.sin(Math.PI * Math.min(1, u * 1.2 + 0.1)), 'bandpass', 0, at + i * 0.022 + rnd(0, 0.006)); } }
   // 이름으로 재생: dist(픽셀) 와 pan(-1~1) 로 크기 · 방향
   // ---------------- 녹음된 효과음 (sfx/이름1.ogg, 이름2.ogg … 가 있으면 합성음 대신 씀) ----------------
-  const SAMPLE_NAMES = ['rummage', 'locker', 'lockerOut', 'latch', 'click', 'rustle', 'chop', 'pick', 'creak', 'thud', 'crumble'];
+  const SAMPLE_NAMES = ['rummage', 'locker', 'lockerOut', 'latch', 'click', 'rustle', 'chop', 'pick', 'creak', 'thud', 'crumble', 'growl', 'stinger', 'scream', 'breath', 'whisper', 'twitch'];
   const samples = {}; A._samples = samples; // 점검용
   (function loadSamples() {
-    for (const n of SAMPLE_NAMES) for (let k = 1; k <= 4; k++) {
+    for (const n of SAMPLE_NAMES) for (let k = 1; k <= 8; k++) {
       const el = new Audio(); el.preload = 'auto';
       el.oncanplaythrough = () => { el.oncanplaythrough = null; (samples[n] = samples[n] || []).push(el.src); };
       el.src = `sfx/${n}${k}.ogg`;
@@ -59,7 +170,7 @@
   function playSample(name, v) {
     const list = samples[name]; if (!list || !list.length || !A.on) return false;
     const el = new Audio(list[Math.floor(Math.random() * list.length)]);
-    el.volume = G.clamp(v * A.vol, 0, 1); el.playbackRate = 0.94 + Math.random() * 0.12; el.preservesPitch = false;
+    el.volume = G.clamp(v * A.vol * A.sfx, 0, 1); el.playbackRate = 0.94 + Math.random() * 0.12; el.preservesPitch = false;
     el.play().catch(() => {}); return true;
   }
   A.play = function (name, dist, pan) {
@@ -70,9 +181,16 @@
     if (name === 'locker' && samples.locker) { playSample('locker', v); setTimeout(() => playSample('latch', v * 0.9), 480); return; }
     if (name === 'lockerOut' && samples.lockerOut) { playSample('click', v * 0.8); setTimeout(() => playSample('lockerOut', v), 110); return; }
     if (name === 'rummage' && samples.rummage) { playSample('rummage', v * 0.8); setTimeout(() => playSample('rummage', v * 0.55), 220 + Math.random() * 120); return; }
+    // 그것이 나를 발견했을 때: 비명 녹음 + 원래의 날카로운 긴장음을 겹침
+    if (monsterSound(name, v, pan)) return;
+    if (name === 'stinger' && samples.stinger) { playSample('stinger', Math.min(1, v * 1.1)); noise(1.1, 2600, 0.6, 0.35, 'bandpass'); return; }
     if (playSample(name, v)) return;
     switch (name) {
       case 'step': noise(0.12, 140, 1.2, 0.5 * v, 'lowpass', pan); tone(70, 40, 0.15, 0.25 * v, 'sine', pan); noise(0.35, 500, 0.8, 0.08 * v, 'bandpass', pan, 0.05); break; // 괴물 발소리 (쿵 + 질질 끌림)
+      case 'talk': noise(0.05, 700 + Math.random() * 400, 3, 0.035, 'bandpass'); break; // 대사가 넘어갈 때 아주 작은 소리
+      case 'sob': for (let i = 0; i < 3; i++) { noise(0.16, 1100 + Math.random() * 300, 4, 0.1 * v, 'bandpass', pan, i * 0.32); tone(520, 430, 0.18, 0.03 * v, 'triangle', pan, i * 0.32); } break; // 아이 흐느낌
+      case 'bleep': noise(0.42, 2400, 0.5, 0.14 * v, 'highpass', pan); tone(1000, 1000, 0.4, 0.05 * v, 'square', pan); break; // 이름이 지워지는 잡음
+      case 'drag': noise(0.42, 650, 0.8, 0.14 * v, 'bandpass', pan); noise(0.3, 240, 1, 0.1 * v, 'lowpass', pan, 0.05); break; // 왼발을 질질 끄는 소리
       case 'breath': noise(1.1, 500, 2, 0.12 * v, 'bandpass', pan); noise(0.8, 300, 2, 0.08 * v, 'bandpass', pan, 0.9); break;
       case 'growl': tone(90, 55, 0.9, 0.3 * v, 'sawtooth', pan); noise(0.9, 200, 1, 0.25 * v, 'lowpass', pan); break;
       case 'scream': noise(0.8, 1600, 0.7, 0.7, 'bandpass'); tone(800, 280, 0.8, 0.3, 'sawtooth'); break;
@@ -107,11 +225,12 @@
       case 'ui': tone(880, 880, 0.05, 0.08, 'square'); break;
       case 'stinger': noise(1.1, 2600, 0.6, 0.8, 'bandpass'); tone(1400, 380, 1.0, 0.35, 'sawtooth'); tone(980, 260, 1.1, 0.25, 'square'); noise(0.6, 120, 0.8, 0.7, 'lowpass'); break; // 날카로운 비명
       case 'whisper': for (let i = 0; i < 5; i++) noise(0.18 + Math.random() * 0.2, 900 + Math.random() * 1600, 6, 0.09 * v, 'bandpass', pan, i * 0.22); break; // 알아들을 수 없는 속삭임
-      case 'click': for (let i = 0; i < 4; i++) noise(0.025, 3200 + Math.random() * 1500, 6, 0.3 * v, 'bandpass', pan, i * (0.05 + Math.random() * 0.06)); break; // 뼈 꺾이는 소리
+      case 'click': case 'twitch': for (let i = 0; i < 4; i++) noise(0.025, 3200 + Math.random() * 1500, 6, 0.3 * v, 'bandpass', pan, i * (0.05 + Math.random() * 0.06)); break; // 뼈 꺾이는 소리
     }
   };
   A.vol = 0.7;
-  A.setVolume = function (v) { A.vol = v; if (master) master.gain.value = v; };
+  A.sfx = 1; A.bgm = 1; // 효과음 · 배경음악 따로 (A.vol 은 전체)
+  A.setVolume = function (v, sfx, bgm) { A.vol = v; if (sfx != null) A.sfx = sfx; if (bgm != null) A.bgm = bgm; if (master) master.gain.value = v * A.sfx; };
   // ---------------- 배경음악: 낮 · 밤 두 곡을 천천히 엇갈려 바꿈 ----------------
   const MUSIC = { day: 'sfx/music_day.ogg', night: 'sfx/music_night.ogg' }, MVOL = { day: 0.32, night: 0.42 };
   const tracks = {}; let musicOK = false;
@@ -123,7 +242,7 @@
       t.v += G.clamp(goal - t.v, -dt * 0.12, dt * 0.12); // 약 3~4초에 걸쳐 바뀜
       if (t.v > 0.001) { if (t.a.paused) t.a.play().then(() => { musicOK = true; }).catch(() => {}); }
       else if (!t.a.paused) t.a.pause();
-      t.a.volume = G.clamp(t.v * A.vol, 0, 1);
+      t.a.volume = G.clamp(t.v * A.vol * A.bgm, 0, 1);
     }
   };
   A.setWind = function (night) { if (wind) wind.gain.setTargetAtTime(night ? 0.09 : 0.04, C.currentTime, 2); };
