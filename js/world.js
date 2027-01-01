@@ -176,15 +176,36 @@
     return cell;
   }
   // ---------------- 땅속 갱도 (끝없이): 구불구불한 굴 + 군데군데 넓은 막장. 깊이(입구에서 먼 정도)에 따라 귀한 광맥 ----------------
-  const caveOpen = (x, y) => {
+  // 개미집: 12칸 격자마다 작은 방(노드) 하나, 이웃 방끼리 구불구불한 굴로 이음 (모든 방은 위 · 왼쪽 중 하나와 꼭 이어짐 + 덤 굴)
+  const AG = 12;
+  function antNode(i, j) {
     const s = W.seed, C = W.cave;
+    const cx = Math.floor(C.x / AG), cy = Math.floor((C.y + 10) / AG);
+    if (i === cx && j === cy) return { x: C.x, y: C.y + 10, r: 2.2 };
+    return { x: i * AG + 3 + G.hash(i, j, s + 901) * (AG - 6), y: j * AG + 3 + G.hash(i, j, s + 907) * (AG - 6), r: 1.2 + G.hash(i, j, s + 911) * 2.2 };
+  }
+  const upParent = (i, j) => G.hash(i, j, W.seed + 919) < 0.5;
+  const edgeR = (i, j) => !upParent(i + 1, j) || G.hash(i, j, W.seed + 929) < 0.3;
+  const edgeD = (i, j) => upParent(i, j + 1) || G.hash(i, j, W.seed + 937) < 0.3;
+  function segD(px, py, ax, ay, bx, by) { const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, t = G.clamp(((px - ax) * dx + (py - ay) * dy) / L, 0, 1); return Math.hypot(px - ax - dx * t, py - ay - dy * t); }
+  function tunnelD(px, py, i, j, i2, j2) { // 두 방 사이 굴: 가운데가 옆으로 휜 꺾은선
+    const A = antNode(i, j), B = antNode(i2, j2), h = G.hash(i + i2 * 7, j + j2 * 13, W.seed + 941) - 0.5;
+    const mx = (A.x + B.x) / 2 + (B.y - A.y) * h * 0.6, my = (A.y + B.y) / 2 - (B.x - A.x) * h * 0.6;
+    return Math.min(segD(px, py, A.x, A.y, mx, my), segD(px, py, mx, my, B.x, B.y));
+  }
+  const caveOpen = (x, y) => {
+    const C = W.cave;
     if (y < MY0 + 3) return false;
-    const dc = Math.hypot(x - C.x, (y - C.y - 3) * 1.2); if (dc < 5.2) return true; // 입구 방
-    if (Math.abs(x - C.x) <= 1 && y > C.y && y < C.y + 16) return true; // 입구에서 남쪽으로 뻗은 본갱도
-    const a = G.fbm(x / 17, y / 17, s + 701), b = G.fbm(x / 10, y / 10, s + 733);
-    if (Math.abs(a - 0.5) < 0.042) return true;
-    if (Math.abs(b - 0.5) < 0.03 && G.fbm(x / 40, y / 40, s + 741) > 0.46) return true;
-    return G.fbm(x / 8, y / 8, s + 751) > 0.7;
+    if (Math.hypot(x - C.x, (y - C.y - 3) * 1.2) < 5.2) return true; // 입구 방
+    if (Math.abs(x - C.x) <= 1 && y > C.y && y <= C.y + 10) return true; // 입구에서 첫 방까지 본갱도
+    const gi = Math.floor(x / AG), gj = Math.floor(y / AG);
+    for (let j = gj - 1; j <= gj + 1; j++) for (let i = gi - 1; i <= gi + 1; i++) {
+      const n = antNode(i, j); if (Math.hypot(x - n.x, (y - n.y) * 1.15) <= n.r + 0.3) return true;
+      const w = 0.75 + G.hash(i, j, W.seed + 951) * 0.5; // 굴 너비 (반지름)
+      if (edgeR(i, j) && tunnelD(x, y, i, j, i + 1, j) <= w) return true;
+      if (edgeD(i, j) && tunnelD(x, y, i, j, i, j + 1) <= w) return true;
+    }
+    return false;
   };
   function genCave(x0, y0, g, o) {
     const s = W.seed, C = W.cave, P = CS + 2, open = new Uint8Array(P * P);
@@ -201,19 +222,19 @@
       let v = 39;
       const edge = open[pi - 1] || open[pi + 1] || open[pi - P] || open[pi + P];
       if (edge) {
-        const vein = G.fbm(x / 6, y / 6, s + 781), q = G.hash(x, y, s + 791), d = G.clamp(dep / 160, 0, 1);
-        if (vein > 0.6 || q < 0.1) {
+        const vein = G.fbm(x / 5, y / 5, s + 781), q = G.hash(x, y, s + 791), d = G.clamp(dep / 260, 0, 1);
+        if (vein > 0.56 || q < 0.12) {
           const t = G.hash(Math.floor(x / 4), Math.floor(y / 4), s + 797); // 광맥 한 덩이는 같은 종류
           const gold = 0.02 + 0.1 * d * d, silver = 0.04 + 0.12 * d, sulfur = 0.12, copper = 0.18;
           v = t < gold ? 45 : t < gold + silver ? 44 : t < gold + silver + sulfur ? 43 : t < gold + silver + sulfur + copper ? 42 : t < 0.72 ? 41 : 40;
-          if (vein <= 0.6 && q > 0.05) v = 39;
+
         } else if (h > 0.985) v = 49; // 갱목
       }
       o[li] = v;
     }
     // 입구: 밖으로 나가는 갱구 + 본갱도 레일
     if (C.x >= x0 && C.x < x0 + CS && C.y >= y0 && C.y < y0 + CS) o[(C.y - y0) * CS + C.x - x0] = 72;
-    for (let y = C.y + 2; y < C.y + 15; y++) if (C.x >= x0 && C.x < x0 + CS && y >= y0 && y < y0 + CS) o[(y - y0) * CS + C.x - x0] = 48;
+    for (let y = C.y + 2; y < C.y + 10; y++) if (C.x >= x0 && C.x < x0 + CS && y >= y0 && y < y0 + CS) o[(y - y0) * CS + C.x - x0] = 48;
     return { g, o };
   }
   // 무월리: 오두막 동쪽의 버려진 마을 (회상 속 마을과 같은 배치 — 집 다섯 채 · 광장 · 게시판 · 남쪽 길 끝의 트럭)
