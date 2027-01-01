@@ -28,7 +28,7 @@
     { id: 'flare', name: '섬광탄', need: { powder: 1, copper: 1, fiber: 1 }, lab: 'flare', desc: 'G: 던지면 눈부신 빛 (그것이 도망감)' },
     { id: 'lamp', name: '기름 램프', need: { iron: 2, scrap: 2, stone: 3, oil: 1 }, lab: 'lamp', place: true, desc: '아주 밝고 넓은 빛 · 기름을 넣어 씀' },
     { id: 'uvlamp', name: '자외선 등', need: { copper: 3, silver: 2, scrap: 2, oil: 2, trace: 3 }, lab: 'uv', place: true, desc: '그것의 피부를 태워 기절시킴' },
-    { id: 'cage', name: '빛 감옥', need: { iron: 6, copper: 4, gold: 2, scrap: 6, oil: 2, trace: 6 }, lab: 'cage', place: true, desc: '그것을 꾀어 들이면 가둠 → 다음 세대' }
+    { id: 'cage', name: '빛 감옥', need: { iron: 6, copper: 4, gold: 2, scrap: 6, oil: 2, trace: 6 }, lab: 'cage', place: true, desc: '그것을 꾀어 들이면 가둠 · 몸은 재가 되지만 오염된 그림자에서 다시 일어섬' }
   ];
   const RESEARCH = [
     { id: 'flare', name: '섬광탄', cost: 1, desc: '빛을 던질 수 있다' },
@@ -37,7 +37,7 @@
     { id: 'uv', name: '자외선', cost: 4, desc: '그것은 자외선을 견디지 못한다' },
     { id: 'cage', name: '빛 감옥', cost: 7, desc: '그것을 가둘 수 있다' }
   ];
-  const NAMES = { coal: '석탄', iron: '철광석', copper: '구리', sulfur: '유황', silver: '은', gold: '금', powder: '화약', pick: '곡괭이', gunpowder: '화약', wood: '나무', stone: '돌', scrap: '고철', oil: '기름', berry: '산딸기', fiber: '풀', trace: '흔적', torch: '횃불', campfire: '모닥불', wall: '나무 벽', door: '문', spear: '창', bench: '작업대', chest: '상자', bed: '침대', trap: '덫', lure: '소음 미끼', lab: '연구대', meal: '구운 열매', flare: '섬광탄', lamp: '기름 램프', uvlamp: '자외선 등', cage: '빛 감옥' };
+  const NAMES = { smoke: '붉은 연막탄', coal: '석탄', iron: '철광석', copper: '구리', sulfur: '유황', silver: '은', gold: '금', powder: '화약', pick: '곡괭이', gunpowder: '화약', wood: '나무', stone: '돌', scrap: '고철', oil: '기름', berry: '산딸기', fiber: '풀', trace: '흔적', torch: '횃불', campfire: '모닥불', wall: '나무 벽', door: '문', spear: '창', bench: '작업대', chest: '상자', bed: '침대', trap: '덫', lure: '소음 미끼', lab: '연구대', meal: '구운 열매', flare: '섬광탄', lamp: '기름 램프', uvlamp: '자외선 등', cage: '빛 감옥' };
   const HOT = ['torch', 'campfire', 'wall', 'door', 'trap', 'lure', 'lamp', 'uvlamp', 'cage', 'bench', 'lab', 'chest', 'bed'];
 
   const canvas = $('game'), ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false;
@@ -107,7 +107,7 @@
     for (let n = 1; n <= SLOT_N; n++) {
       const s = readSlot(n);
       const C = s ? G.story.chapters[s.story && s.story.ended ? 4 : Math.min(4, s.monster.gen)] : null;
-      const info = s ? `${s.day}일째 · ${C.title} ${C.name} · ${s.monster.gen}세대 「그것」 · 기록 ${(s.story && s.story.notes.length) || 1}/${G.story.notes.length}<br><small>플레이 ${fmtTime(s.playT)} · 마지막 저장 ${fmtDate(s.savedAt)}</small>` : '<span style="color:#5a5466">비어 있음</span>';
+      const info = s ? `${s.day}일째 · ${C.title} ${C.name} · 「그것」을 가둔 횟수 ${s.monster.gen - 1} · 기록 ${(s.story && s.story.notes.length) || 1}/${G.story.notes.length}<br><small>플레이 ${fmtTime(s.playT)} · 마지막 저장 ${fmtDate(s.savedAt)}</small>` : '<span style="color:#5a5466">비어 있음</span>';
       const btns = mode === 'new' ? `<button data-new="${n}">${s ? '덮어쓰기' : '여기서 시작'}</button>` : s ? `<button data-load="${n}">불러오기</button> <button data-del="${n}">지우기</button>` : '';
       h += `<div class="slot-row"><div class="sn">슬롯 ${n}</div><div class="si">${info}</div>${btns}</div>`;
     }
@@ -388,12 +388,12 @@
   };
   game.unhide = function (dragged) { const p = game.p; if (dragged) p.nearHid = false; leaveHide(); if (dragged) { game.journal('!숨어 있던 곳에서 끌려 나왔다!'); G.audio.play('scream'); game.shake = 4; } };
   game.captured = function (m, cx, cy) {
-    game.journal(`해냈다! ${m.gen}세대 「그것」을 빛 감옥에 가뒀다.`);
-    game.journal('…하지만 어둠 속 어딘가에서 더 영리한 것이 깨어나는 소리가 들린다.');
+    game.journal(`해냈다! 「그것」을 빛 감옥에 가뒀다. (${m.gen}번째)`);
+    game.journal('…감옥 안의 몸이 빛에 타들어 간다. 하지만 어딘가의 그림자가 검게 번지는 소리가 들린다.');
     G.audio.play('growl', 0, 0);
     game.capturedGen = m.gen;
     if (m.gen <= 3) game.ach('gen' + m.gen); if (m.gen === 1 && !game.story.caughtN) game.ach('untouched');
-    game.nextGen = true; // 새벽에 다음 세대
+    game.nextGen = true; // 새벽에 오염된 그림자에서 다시 일어섬
     const mem = G.story.memories[m.gen];
     if (mem) setTimeout(() => showStory({ ch: '돌아온 기억', lines: mem }, () => {
       if (m.gen === 3 && !game.story.ended) G.memory.begin(); // 무월리에 처음 들어온 날을 직접 걷는다
@@ -447,6 +447,8 @@
   // 상호작용할 칸: 앞 칸 → 내 칸 → 주변
   function target(p) {
     const tx = Math.floor(p.x / TS), ty = Math.floor((p.y - 4) / TS);
+    // 갱구 · 갱도 안 출구는 근처에만 가도 (바라보는 방향 상관없이)
+    if (W.mine) { const G0 = game.inMine ? { x: W.cave.x, y: W.cave.y } : W.mine.entrance, id = game.inMine ? 72 : 71; if (Math.hypot((G0.x + 0.5) * TS - p.x, (G0.y + 1) * TS - p.y) < 2.8 * TS && W.ot(G0.x, G0.y) === id) return { x: G0.x, y: G0.y, d: W.O[id] }; }
     if (mouseActive() && game.cam) { // 마우스가 가리키는 칸 (팔 닿는 거리) → 아니면 마우스 쪽 옆 칸
       const mx = Math.floor((mouse.cx + game.cam.x) / G.RS), my = Math.floor((mouse.cy + game.cam.y) / G.RS);
       const dm = Math.hypot((mx + 0.5) * TS - p.x, (my + 0.5) * TS - (p.y - 4));
@@ -601,6 +603,8 @@
         if (d.id === 'berry' && dt.empty) { game.journal('아직 열매가 다시 열리지 않았다.'); return; }
         for (const k in d.drop) add(k, d.drop[k]);
         if (d.loot && Math.random() < 0.5) { const k = G.pick(Math.random, ['oil', 'scrap', 'berry', 'fiber']); add(k, 1); }
+        if (d.loot && (dt.drop || Math.random() < 0.3)) { add('smoke', 1); popup('붉은 연막탄 +1', '#e07060'); }
+        if (d.id === 'minewall' && Math.random() < 0.15) { add('scrap', 1); popup('녹슨 쇳조각 — 고철 +1', '#c8b890'); } // 갱도 벽에 박힌 옛 공구 · 레일 조각
         // 상자에는 아직 못 찾은 기록이 있으면 반드시 들어 있음. 이 장의 기록을 다 모았으면 알려 줌
         if (d.loot && dt.drop) { add('oil', 3); add('scrap', 4); add('berry', 5); add('fiber', 3); add('powder', 2); add('copper', 1); if (game.story.drop) game.story.drop.open = true; game.journal('관리청 보급 상자. 기름 3 · 고철 4 · 열매 5 · 섬유 3 · 화약 2 · 구리 1. 안쪽에 인쇄된 글씨: 「봉쇄선 안 인원에게 — 불을 유지할 것.」', true); }
         if (d.loot) { if (!tryNote(1)) popup(game.story.ended ? '빈 상자' : '이 장의 기록은 다 찾았다 — 「그것」을 가둬라', '#b8a27a'); }
@@ -646,6 +650,21 @@
       default: if (d.built) { W.remove(tg.x, tg.y); add(d.id, 1); game.journal(`${d.name}${(() => { const c = d.name.charCodeAt(d.name.length - 1) - 0xac00; return c >= 0 && c < 11172 && c % 28 ? '을' : '를'; })()} 거뒀다.`); }
     }
     buildHot();
+  }
+  // 그것은 갱구로 따라 드나듦: 나와 다른 쪽(밖 · 갱도 안)에 있으면 잠시 뒤 갱구를 지나 내 쪽에 나타남
+  function followPortal(dt) {
+    const m = game.monster, p = game.p;
+    if (!m.alive || m.mode === 'caged' || m.mode === 'emerge' || !W.mine) { game.portalT = null; return; }
+    const mIn = W.inMine(0, Math.floor(m.y / TS)), pIn = !!game.inMine;
+    if (mIn === pIn) { game.portalT = null; return; }
+    if (game.portalT == null) game.portalT = m.mode === 'chase' ? 3 + Math.random() * 2 : 7 + Math.random() * 5;
+    game.portalT -= dt; if (game.portalT > 0) return;
+    game.portalT = null;
+    const C = pIn ? { x: W.cave.x, y: W.cave.y + 3 } : { x: W.mine.entrance.x, y: W.mine.entrance.y + 2 };
+    m.x = (C.x + 0.5) * TS; m.y = (C.y + 0.5) * TS; m.mode = 'stalk'; m.path = []; m.target = null;
+    G.audio.play('growl', Math.hypot(m.x - p.x, m.y - p.y), G.clamp((m.x - p.x) / 200, -1, 1));
+    const S = game.story; if (pIn && !S.portalIn) { S.portalIn = true; game.journal('!갱구 쪽에서 무언가 따라 들어왔다. 갱도도 안전하지 않다.', true); }
+    if (!pIn && !S.portalOut) { S.portalOut = true; game.journal('!갱구에서 무언가 기어 나왔다. 갱도로 숨어도 따라온다.', true); }
   }
   // 갱구 ↔ 땅속 갱도 (끝없는 굴)
   function goMine(inside) {
@@ -697,14 +716,14 @@
   function closePanel() { game._invOpen = false; $('panel').classList.add('hidden'); game.panel = false; $('backdrop').classList.add('hidden'); document.body.classList.remove('modal'); $('panel').onclick = null; if (game.fac && G.facility.panelClosed) G.facility.panelClosed(); }
   function costHTML(need) { return Object.keys(need).map((k) => `<span class="${(game.p.inv[k] || 0) >= need[k] ? '' : 'no'}">${NAMES[k]} ${need[k]}</span>`).join(' · '); }
   // ---------------- 가방 (인벤토리) ----------------
-  const DESC = { wood: '벽 · 모닥불 · 횃불의 재료. 모닥불에 넣으면 연료가 된다.', stone: '창 · 모닥불 · 덫의 재료.', scrap: '덫 · 램프 · 섬광탄의 재료. 폐허에서 뒤져 얻는다.', oil: '등불과 램프의 연료 (R: 등불에 채우기).', fiber: '끈 · 횃불 · 침대의 재료. 덤불에서 뜯는다.', berry: '먹으면 배고픔이 조금 찬다 (H).', trace: '그것이 남긴 흔적. 연구대에서 연구에 쓴다.', meal: '구운 열매. 배고픔이 많이 찬다 (H).', flare: 'G: 던지면 잠시 밝게 타올라 그것을 쫓아낸다.' };
+  const DESC = { smoke: '관리청 구조 신호용. 피우면 붉은 연기가 높이 오른다. …아무 때나 피울 물건이 아니다. 부를 사람이 생겼을 때 쓴다.', wood: '벽 · 모닥불 · 횃불의 재료. 모닥불에 넣으면 연료가 된다.', stone: '창 · 모닥불 · 덫의 재료.', scrap: '덫 · 램프 · 섬광탄의 재료. 폐허에서 뒤져 얻는다.', oil: '등불과 램프의 연료 (R: 등불에 채우기).', fiber: '끈 · 횃불 · 침대의 재료. 덤불에서 뜯는다.', berry: '먹으면 배고픔이 조금 찬다 (H).', trace: '그것이 남긴 흔적. 연구대에서 연구에 쓴다.', meal: '구운 열매. 배고픔이 많이 찬다 (H).', flare: 'G: 던지면 잠시 밝게 타올라 그것을 쫓아낸다.' };
   Object.assign(DESC, {
     coal: '무월 광업소에서 캔다. 모닥불에 넣으면 나무보다 오래 탄다 · 화약의 재료.', iron: '덫 · 연구대 · 램프 · 빛 감옥의 뼈대.', copper: '섬광탄 껍데기 · 연구대 · 자외선 등의 전선.',
     sulfur: '노랗고 냄새가 지독한 돌. 석탄과 섞으면 화약이 된다.', silver: '광산 깊은 곳에서만 나온다. 자외선 등의 반사판.', gold: '가장 깊은 막장에서만. 빛 감옥의 회로.',
     powder: '섬광탄의 재료. 광산의 화약 상자에서 얻거나 작업대에서 석탄 + 유황으로 만든다.', pick: '광맥을 캐는 도구. 갖고만 있으면 된다.'
   });
   for (const c of CRAFT) if (!DESC[c.id]) DESC[c.id] = c.desc;
-  const INV_GROUPS = [['재료', ['wood', 'stone', 'scrap', 'oil', 'fiber', 'trace']], ['광물', ['coal', 'iron', 'copper', 'sulfur', 'silver', 'gold', 'powder']], ['먹을 것 · 도구', ['berry', 'meal', 'flare', 'spear', 'pick']], ['놓을 것', HOT]];
+  const INV_GROUPS = [['재료', ['wood', 'stone', 'scrap', 'oil', 'fiber', 'trace']], ['광물', ['coal', 'iron', 'copper', 'sulfur', 'silver', 'gold', 'powder']], ['먹을 것 · 도구', ['berry', 'meal', 'flare', 'smoke', 'spear', 'pick']], ['놓을 것', HOT]];
   function openInventory() {
     const p = game.p; if (!p) return; let total = 0;
     let h = `<h2>가방</h2><div class="sub">클릭: 손에 들기 · 먹기 &nbsp;|&nbsp; 숫자키 1~9: 아래 칸에서 바로 고르기</div><div class="inv">`;
@@ -716,6 +735,7 @@
     h += `</div><div class="inv-tip" id="inv-tip">${total ? '물건 위에 마우스를 올리면 설명이 나온다.' : '가방이 비어 있다.'}</div>`;
     panel(h, (e) => {
       const s = e.target.closest('.inv-slot'); if (!s) return; const id = s.dataset.id; if (!(p.inv[id] > 0)) return;
+      if (id === 'smoke') { if (game.fac && G.facility.useSmoke && G.facility.useSmoke()) { closePanel(); return; } popup('아직 피울 때가 아니다 — 붉은 연기는 부를 사람이 있을 때 쓴다', '#c8a890'); return; }
       if (id === 'berry' || id === 'meal') { p.inv[id]--; p.food = Math.min(100, p.food + (id === 'meal' ? 45 : 14)); G.audio.play('eat'); hudT = 0; hud(); openInventory(); return; }
       if (id === 'spear' || (W.BUILD_ID[id] != null && HOT.includes(id))) { if (!(id === 'spear' && p.spearOut)) selectItem(id); closePanel(); }
     });
@@ -738,7 +758,7 @@
     let h = `<h2>연구대</h2><div class="sub">그것의 흔적 ${game.p.inv.trace || 0}개 — 덫에 걸리거나, 찔리거나, 자외선에 탈 때 떨어뜨린다.</div>`;
     RESEARCH.forEach((r, i) => { const done = game.research[r.id]; h += `<div class="row"><div class="nm">${r.name}<br><span class="cost">${r.desc}</span></div><div class="cost">흔적 ${r.cost}</div><button data-r="${i}" ${done || (game.p.inv.trace || 0) < r.cost ? 'disabled' : ''}>${done ? '완료' : '연구'}</button></div>`; });
     const m = game.monster;
-    h += `<h2 style="margin-top:14px">그것에 대해 아는 것 (${m.gen}세대)</h2><div class="sub">빛을 견디는 정도 ${Math.round(m.stats.tol * 100)}% · 덫에 걸린 횟수 ${m.mem.traps} · 미끼에 속은 횟수 ${m.mem.lures} · 부순 벽 ${m.mem.breaks} · 나를 잡은 횟수 ${m.mem.catches}</div>`;
+    h += `<h2 style="margin-top:14px">그것에 대해 아는 것 (가둔 횟수 ${m.gen - 1})</h2><div class="sub">빛을 견디는 정도 ${Math.round(m.stats.tol * 100)}% · 덫에 걸린 횟수 ${m.mem.traps} · 미끼에 속은 횟수 ${m.mem.lures} · 부순 벽 ${m.mem.breaks} · 나를 잡은 횟수 ${m.mem.catches}</div>`;
     panel(h, (e) => { const b = e.target.closest('button[data-r]'); if (!b) return; const r = RESEARCH[+b.dataset.r]; if ((game.p.inv.trace || 0) < r.cost) return; game.p.inv.trace -= r.cost; game.research[r.id] = true; game.journal(`연구 완료: ${r.name} — ${r.desc}`); G.audio.play('build'); buildHot(); openLab(); });
   }
   function openChest() {
@@ -841,7 +861,7 @@
     panel(h, (e) => { const t = e.target.closest('[data-tab]'); if (t) return openJournal(t.dataset.tab); const r = e.target.closest('[data-note]'); if (r) openNote(+r.dataset.note, true); });
   }
   function openMenu() {
-    panel(`<h2>멈춤</h2><div class="sub">${G.story.chapters[game.chapter()].title} ${G.story.chapters[game.chapter()].name} · ${game.day}일째 · ${W.BIOME[game.biome || 0]} · ${game.monster.gen}세대 「그것」 · 슬롯 ${game.slot || 1} · 플레이 ${fmtTime(game.playT)}</div><div class="menu-col"><button id="m-back">계속하기</button><button id="m-save">저장하기</button><button id="m-help">조작법</button><button id="m-opt">설정</button><button id="m-title">저장하고 처음 화면으로</button></div>`, (e) => {
+    panel(`<h2>멈춤</h2><div class="sub">${G.story.chapters[game.chapter()].title} ${G.story.chapters[game.chapter()].name} · ${game.day}일째 · ${W.BIOME[game.biome || 0]} · 「그것」을 가둔 횟수 ${game.monster.gen - 1} · 슬롯 ${game.slot || 1} · 플레이 ${fmtTime(game.playT)}</div><div class="menu-col"><button id="m-back">계속하기</button><button id="m-save">저장하기</button><button id="m-help">조작법</button><button id="m-opt">설정</button><button id="m-title">저장하고 처음 화면으로</button></div>`, (e) => {
       if (e.target.id === 'm-back') closePanel();
       if (e.target.id === 'm-save') { if (game.fac) { popup('격리동에서는 층에 들어설 때마다 자동 저장된다', '#b8a27a'); closePanel(); return; } if (game.memory) { popup('기억 속에서는 저장할 수 없다 — 회상이 끝나면 자동 저장', '#b8a27a'); closePanel(); return; } saveGame(); popup('저장됨'); closePanel(); }
       if (e.target.id === 'm-help') openHelp();
@@ -1028,6 +1048,7 @@
     // 괴물 · 그림자
     recT += dt; if (recT >= 1) { MN.record(m, p, night, recT); recT = 0; }
     MN.update(m, dt, game);
+    followPortal(dt);
     MN.updateCrawlers(game, dt, night);
     // 효과
     stepFx(dt);
@@ -1090,14 +1111,14 @@
     if (game.day % 6 === 3) supplyDrop();
     if (game.day >= 2) game.ach('night1'); if (game.day >= 7) game.ach('day7'); if (game.day >= 30) game.ach('day30');
   }
+  // 가둔 그것은 빛에 타 재가 되고, 오염된 그림자에서 같은 것이 다시 일어섬 (한 놈 · 기억과 배운 것 전부 그대로)
   function nextGeneration() {
     const old = game.monster, nm = MN.fresh(old.gen + 1);
-    // 물려받는 기억: 습관 지도 절반 · 숨는 곳 · 빛에 대한 내성 일부
-    nm.mem.heat = {}; for (const k in old.mem.heat) nm.mem.heat[k] = old.mem.heat[k] * 0.5; nm.mem.hides = Object.assign({}, old.mem.hides);
-    nm.stats.tol = Math.max(nm.stats.tol, old.stats.tol * 0.7);
+    for (const k in nm.stats) nm.stats[k] = Math.max(nm.stats[k], old.stats[k]);
+    nm.mem = JSON.parse(JSON.stringify(old.mem)); nm.mem.said = Object.assign({}, old.mem.said);
     game.monster = nm; game.nextGen = false;
     for (const [i] of W.data) if (W.O[W.o(i)] && W.O[W.o(i)].cage) W.remove(i % W.N, Math.floor(i / W.N));
-    game.journal(`!${nm.gen}세대 「그것」이 깨어났다. 앞선 것의 기억 일부를 물려받았다. 더 빠르고, 더 영리하다.`);
+    game.journal('!빛 감옥 안에는 검은 재만 남았다. 그리고 어딘가의 오염된 그림자에서, 같은 것이 다시 일어섰다. 가둬 본 기억까지 가지고.');
     const C = G.story.chapters[game.chapter()];
     if (nm.gen <= 4) setTimeout(() => showStory({ ch: C.title, title: C.name, lines: [] }), 600);
   }

@@ -520,14 +520,17 @@
       ['hq', '상황실에서 생존자에게. 무월리 건 생존자, 응답 바람.'],
       ['hq', '구조 헬기 출발. 오두막 남쪽 공터에서 붉은 연막으로 위치를 알려라.'],
       ['me', '…구조. 그 단어를 관리청 무전에서 처음 들었다.'],
-      ['me', '보급 상자에 들어 있던 붉은 연막탄. 한 번도 쓸 일이 없었다.']
+      (game.p.inv.smoke > 0 ? ['me', '상자에서 찾아 두었던 붉은 연막탄. 아무 때나 피울 수 없어서 아껴 둔 것이다.'] : ['me', '연막탄이 없다… 오두막 상자 맨 밑을 뒤지자, 한 번도 안 쓴 붉은 연막탄이 하나 나왔다.', () => { game.p.inv.smoke = 1; }])
     ], () => {
-      setObj('구조', [{ t: '오두막 남쪽 공터에서 붉은 연막을 피운다' }]);
+      setObj('구조', [{ t: '오두막 남쪽 공터에서 붉은 연막탄을 피운다 (E · 또는 가방에서)' }]);
       const h = W.home, spot = { x: (h.x + 0.5) * TS, y: (h.y + 7.5) * TS };
-      target({ x: spot.x, y: spot.y, r: 22, prompt: 'E 연막을 피운다', act: (tg) => { untarget(tg); smoke(spot); } });
+      R.tg = target({ x: spot.x, y: spot.y, r: 22, prompt: 'E 붉은 연막탄을 피운다', act: (tg) => { untarget(tg); smoke(spot); } });
     }), 1200);
   }
+  // 가방에서 연막탄을 쓸 때: 구조를 기다리는 지금만 (공터 근처면 그 자리에서)
+  FAC.useSmoke = function () { if (!R || R.step || !R.tg) return false; const p = game.p; if (Math.hypot(p.x - R.tg.x, p.y - R.tg.y) > 8 * TS) { api.popup('오두막 남쪽 공터로 가서 피워야 헬기가 본다', '#c8a890'); return false; } untarget(R.tg); smoke({ x: p.x, y: p.y + 4 }); return true; };
   function smoke(spot) {
+    if (game.p.inv.smoke > 0) game.p.inv.smoke--;
     game.flares.push({ x: spot.x, y: spot.y, t: 9999 }); G.audio.play('flare'); ach('c4rescue');
     setObj('구조', [{ t: '붉은 연막을 피웠다', done: true }, { t: '헬기를 기다린다' }]);
     R.spot = spot; R.step = 1; R.t = 0; R.heli = { x: spot.x + 420, y: spot.y - 300 };
@@ -914,7 +917,7 @@
   const WALK = 46, RUN = 78;
   function spawnMonster() {
     const m = game.monster, n = F.nest || F.start;
-    m.x = n.x; m.y = n.y; m.alive = true; m.mode = 'stalk'; m.t = 0; m.path = []; m.stun = 0;
+    m.x = n.x; m.y = n.y; m.alive = true; m.t = 0; m.path = []; m.stun = 0; MN.emerge(m, n.x, n.y, true);
   }
   function powerTick(dt) {
     if (!F || P.hold || P.st === 'none' || P.st === 'dead') return;

@@ -35,11 +35,11 @@
     { id: 'radio', name: '잡음 너머', desc: '새벽 무전기에서 사람 목소리를 들었다.' },
     { id: 'notes10', name: '조각들', desc: '기록 조각을 10개 모았다.' },
     { id: 'notesAll', name: '전부', desc: '기록 조각을 모두 모았다.' },
-    { id: 'gen1', name: '첫 번째 감옥', desc: '1세대 「그것」을 빛 감옥에 가뒀다.' },
-    { id: 'gen2', name: '두 번째 감옥', desc: '2세대 「그것」을 가뒀다.', secret: true },
-    { id: 'gen3', name: '세 번째 감옥', desc: '3세대 「그것」을 가뒀다.', secret: true },
+    { id: 'gen1', name: '첫 번째 감옥', desc: '「그것」을 처음으로 빛 감옥에 가뒀다.' },
+    { id: 'gen2', name: '두 번째 감옥', desc: '다시 일어선 「그것」을 두 번째로 가뒀다.', secret: true },
+    { id: 'gen3', name: '세 번째 감옥', desc: '「그것」을 세 번째로 가뒀다.', secret: true },
     { id: 'memory', name: '돌아온 이름들', desc: '무월리에 들어온 날을 끝까지 기억해 냈다.', secret: true },
-    { id: 'untouched', name: '닿지 않은 손', desc: '한 번도 잡히지 않고 1세대 「그것」을 가뒀다.', secret: true },
+    { id: 'untouched', name: '닿지 않은 손', desc: '한 번도 잡히지 않고 처음으로 「그것」을 가뒀다.', secret: true },
   ];
   let got = {};
   try { got = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { got = {}; }

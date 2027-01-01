@@ -119,12 +119,19 @@
       const a = Math.random() * 6.283, d = (16 + Math.random() * 10) * TS, x = p.x + Math.cos(a) * d, y = p.y + Math.sin(a) * d;
       const tx = Math.floor(x / TS), ty = Math.floor(y / TS);
       if (G.world.solid(tx, ty, 'monster') || G.light.srcAt(x, y) > 0.1) continue;
-      m.x = x; m.y = y; m.alive = true; m.mode = 'stalk'; m.t = 0; m.path = []; m.stun = 0; m.mem.nights++;
+      m.x = x; m.y = y; m.alive = true; m.t = 0; m.path = []; m.stun = 0; m.mem.nights++;
+      MN.emerge(m, x, y);
       return true;
     }
     return false;
   };
   MN.leave = function (m) { m.alive = false; m.mode = 'sleep'; };
+  // 오염된 그림자: 땅의 그림자가 검게 번지고, 그 안에서 그것이 천천히 일어섬 (그동안은 움직이지 않음)
+  MN.emerge = function (m, x, y, quick) {
+    m.mode = 'emerge'; m.emT = m.emT0 = quick ? 1.2 : 2.6; m.pool = { x, y, t: 30 };
+    const g = G.game, p = g && g.p; if (p) G.audio.play('growl', Math.hypot(x - p.x, y - p.y), G.clamp((x - p.x) / 200, -1, 1));
+    if (g && !g.memory && !g.fac && !(g.story && g.story.poolSaid)) { if (g.story) g.story.poolSaid = true; setTimeout(() => g.journal && g.journal('!어둠 속 땅의 그림자가 먹물처럼 번지더니, 그 안에서 「그것」이 일어섰다. 오염된 그림자 — 그것은 거기서 생겨난다.', true), 400); }
+  };
 
   // 습관 열 지도에서 다음에 갈 곳 고르기 (플레이어가 마지막으로 있던 곳 근처의 뜨거운 칸)
   function pickHabit(m, near) {
@@ -146,6 +153,8 @@
     const d = Math.hypot(p.x - m.x, p.y - m.y), pan = G.clamp((m.x - p.x) / 200, -1, 1);
     // 갇힘
     if (m.mode === 'caged') return;
+    if (m.pool) { m.pool.t -= dt; if (m.pool.t <= 0) m.pool = null; }
+    if (m.mode === 'emerge') { m.emT -= dt; if (m.emT <= 0) m.mode = 'stalk'; return; }
     // 기절 · 덫
     if (m.stun > 0) { m.stun -= dt; if (m.stun <= 0) { m.mode = 'flee'; m.fleeT = 3; } return; }
     // 자외선: 타서 기절 + 흔적
@@ -258,7 +267,7 @@
       const shouldMove = m.mode !== 'ambush' && m.mode !== 'break' && m.mode !== 'caged' && m.mode !== 'trapped' && m.stun <= 0 && (m.path.length > 0 || here > m.stats.tol); // 갈 길이 남았거나 빛 속에 있는데 제자리면 낀 것
       m.stuck = shouldMove && moved < 6 ? (m.stuck || 0) + 2 : 0;
       m.chkX = m.x; m.chkY = m.y;
-      if (m.stuck >= 4) { game.puff(m.x, m.y - 10); m.stuck = 0; m.path = []; if (MN.spawn(m, p)) m.mem.nights--; m.mode = 'stalk'; m.target = null; }
+      if (m.stuck >= 4) { game.puff(m.x, m.y - 10); m.stuck = 0; m.path = []; if (MN.spawn(m, p)) { m.mem.nights--; m.emT = m.emT0 = 1.2; } else m.mode = 'stalk'; m.target = null; }
     }
     if (m.stuck >= 2 && !m.path.length) { // 길이 없으면 빛 반대쪽(또는 목표 쪽)으로 그냥 밀고 나감
       let vx = 0, vy = 0;
@@ -308,6 +317,15 @@
     want = Math.max(-TS * 0.6, Math.min(TS * 0.6, want));
     m.ox = (m.ox || 0) + (want - (m.ox || 0)) * 0.25;
     const X = Math.round((m.x + m.ox) * K - camX - s.width / 2), Y = Math.round(m.y * K - camY - s.height + 3);
+    if (m.pool) { // 오염된 그림자 (바닥에 번진 검은 웅덩이)
+      const P = m.pool, k = Math.min(1, (30 - P.t) / 1.5) * Math.min(1, P.t / 6), px0 = Math.round(P.x * K - camX), py0 = Math.round(P.y * K - camY);
+      for (let i = 0; i < 3; i++) { ctx.fillStyle = `rgba(6,2,10,${0.35 * k})`; ctx.beginPath(); ctx.ellipse(px0, py0, (22 - i * 6) * k + Math.sin(t * 3 + i) * 1.5, (9 - i * 2) * k, 0, 0, 6.283); ctx.fill(); }
+    }
+    if (m.mode === 'emerge') { // 웅덩이에서 아래부터 솟아오름
+      const q = 1 - m.emT / m.emT0, h = Math.max(1, Math.round(s.height * q));
+      ctx.save(); ctx.beginPath(); ctx.rect(X - 20, Y + s.height - h, s.width + 40, h); ctx.clip();
+      ctx.globalAlpha = 0.5 + q * 0.5; ctx.drawImage(s, X, Y + Math.round((1 - q) * 8)); ctx.restore(); m._eye = null; return;
+    }
     ctx.save(); if (m.dir < 0) { ctx.translate(X * 2 + s.width, 0); ctx.scale(-1, 1); }
     if (m.mode === 'caged') ctx.globalAlpha = 0.8;
     // 몸 주위 일렁이는 어둠
@@ -317,7 +335,7 @@
   };
   // 어둠을 뚫고 보이는 눈 (빛이 없어도 가까우면 보임)
   MN.drawEyes = function (m, ctx, camX, camY, p) {
-    if (!m.alive || m.mode === 'caged') return;
+    if (!m.alive || m.mode === 'caged' || m.mode === 'emerge') return;
     const d = Math.hypot(p.x - m.x, p.y - m.y); if (d > 190) return;
     const a = G.clamp(1 - d / 190, 0, 1) * (m.mode === 'chase' ? 1 : 0.75) * (Math.random() < 0.04 ? 0 : 1); // 가끔 깜빡임
     const K = G.K, e = m._eye || {}, dir = m.dir < 0 ? -1 : 1;

@@ -216,7 +216,7 @@
       const h = G.hash(x, y, s + 771), dep = Math.hypot(x - C.x, y - C.y);
       if (open[pi]) { // 바닥: 드문드문 화약 상자 · 광차 · 고철 · 기름통 · 사물함
         if (dep < 6) continue;
-        if (h < 0.004) o[li] = 46; else if (h < 0.0055) o[li] = 47; else if (h < 0.011) o[li] = 5; else if (h < 0.014) o[li] = 6; else if (h < 0.0148) o[li] = 8;
+        if (h < 0.004) o[li] = 46; else if (h < 0.0058) o[li] = 47; else if (h < 0.024) o[li] = 5; else if (h < 0.027) o[li] = 6; else if (h < 0.0278) o[li] = 8;
         continue;
       }
       let v = 39;
