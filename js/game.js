@@ -75,6 +75,7 @@
     W.restore(s.world);
     Object.assign(game, { p: s.p, t: s.t, day: s.day, research: s.research || {}, log: s.log || [], chest: s.chest || {}, seen: new Set(s.seen || []), seenBiome: s.seenBiome || {}, playT: s.playT || 0, story: Object.assign({ notes: [0], read: {}, ended: false, miss: 0 }, s.story || {}) });
     game.monster = Object.assign(MN.fresh(s.monster.gen), s.monster, { alive: false, mode: 'sleep', path: [] });
+    if (s.monster.alive && isNight() && !game.story.memPending) { const m = game.monster; m.alive = true; m.mode = 'stalk'; m.t = 0; m.stun = 0; if (!s.monster.x || Math.hypot(s.monster.x - game.p.x, s.monster.y - game.p.y) < 10 * TS) MN.spawn(m, game.p); } // 밤에 껐다 켜도 그것은 그대로 (너무 가까웠으면 조금 떨어진 그림자에서)
     game.p.hidden = false; unstick(game.p, game.p.hideFrom); game.p.hideFrom = null; // 숨은 채 저장했으면 빼냄
     if (game.story.memPending && !game._restoring) { game.nextGen = true; G.memory.begin(); return; } // 회상 도중에 껐으면 회상을 처음부터
     if (game.story.facPending && !game._restoring) { start(true); G.facility.begin(G.facility.hasCheckpoint() ? { resume: true } : { rescue: true }); return; } // 제4장 도중
@@ -84,7 +85,7 @@
     if (game.memory || game.fac) return; // 회상 · 격리동 세계는 저장하지 않음 (들어가기 전에 지금 세계를 저장해 둠)
     const m = game.monster;
     const s = { world: W.diff(), p: game.p, t: game.t, day: game.day, research: game.research, log: game.log.slice(-80), chest: game.chest, seen: Array.from(game.seen), seenBiome: game.seenBiome, story: game.story, playT: game.playT, savedAt: Date.now(),
-      monster: { gen: m.gen, stats: m.stats, mem: m.mem } };
+      monster: { gen: m.gen, stats: m.stats, mem: m.mem, alive: m.alive && m.mode !== 'caged', x: m.x, y: m.y } };
     try { localStorage.setItem(slotKey(game.slot || 1), JSON.stringify(s)); } catch (e) { /* 저장 공간 없음 */ }
   }
   game.save = saveGame;

@@ -318,8 +318,8 @@
     m.ox = (m.ox || 0) + (want - (m.ox || 0)) * 0.25;
     const X = Math.round((m.x + m.ox) * K - camX - s.width / 2), Y = Math.round(m.y * K - camY - s.height + 3);
     if (m.pool) { // 오염된 그림자 (바닥에 번진 검은 웅덩이)
-      const P = m.pool, k = Math.min(1, (30 - P.t) / 1.5) * Math.min(1, P.t / 6), px0 = Math.round(P.x * K - camX), py0 = Math.round(P.y * K - camY);
-      for (let i = 0; i < 3; i++) { ctx.fillStyle = `rgba(6,2,10,${0.35 * k})`; ctx.beginPath(); ctx.ellipse(px0, py0, (22 - i * 6) * k + Math.sin(t * 3 + i) * 1.5, (9 - i * 2) * k, 0, 0, 6.283); ctx.fill(); }
+      const P = m.pool, k = Math.max(0, Math.min(1, (30 - P.t) / 1.5) * Math.min(1, P.t / 6)), px0 = Math.round(P.x * K - camX), py0 = Math.round(P.y * K - camY);
+      for (let i = 0; i < 3; i++) { ctx.fillStyle = `rgba(6,2,10,${0.35 * k})`; ctx.beginPath(); ctx.ellipse(px0, py0, Math.max(0.5, (22 - i * 6) * k + Math.sin(t * 3 + i) * 1.5), Math.max(0.5, (9 - i * 2) * k), 0, 0, 6.283); ctx.fill(); }
     }
     if (m.mode === 'emerge') { // 웅덩이에서 아래부터 솟아오름
       const q = 1 - m.emT / m.emT0, h = Math.max(1, Math.round(s.height * q));
