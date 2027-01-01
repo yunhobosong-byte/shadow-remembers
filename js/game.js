@@ -1004,7 +1004,7 @@
     if (night && !wasNight) { if (game.day === 1) game.think('dusk1'); MN.spawn(m, p); banner('밤', game.day === 1 ? '빛 안에 있어라' : '그것이 깨어났다', true); game.journal(game.day === 1 ? '밤이 왔다. 어둠 속에서 무언가 움직인다… 빛 안에 있어라.' : '밤이 왔다. 그것이 깨어났다.', true); G.audio.setWind(true); }
     if (!night && wasNight) { setTimeout(radioDawn, 3500); MN.leave(m); MN.crawlers.length = 0; game.journal('새벽이 왔다. 그것은 깊은 어둠으로 물러갔다.', true); G.audio.setWind(false); saveGame(); if (game.nextGen) nextGeneration(); }
     // 연료 (밤에만 탐)
-    if (night) for (const [i, d] of W.data) { const o = W.O[W.o(i)]; if (o && o.fuel && d.fuel > 0) d.fuel = Math.max(0, d.fuel - dt * 1.3); if (d.on > 0) d.on -= dt; }
+    for (const [i, d] of W.data) { if (d.smoke > 0) d.smoke -= dt; if (!night) continue; const o = W.O[W.o(i)]; if (o && o.fuel && d.fuel > 0) { d.fuel = Math.max(0, d.fuel - dt * 1.3); if (d.fuel <= 0 && o.id === 'campfire') d.smoke = 150; } if (d.on > 0) d.on -= dt; } // 모닥불이 꺼지면 2분 반쯤 연기만
     if (game.lure) { game.lure.t -= dt; if (game.lure.t <= 0) game.lure = null; else { game._lureBeep = (game._lureBeep || 0) - dt; if (game._lureBeep <= 0) { game._lureBeep = 1.2; G.audio.play('lure', Math.hypot(game.lure.x - p.x, game.lure.y - p.y), G.clamp((game.lure.x - p.x) / 200, -1, 1)); } } }
     for (const f of game.flares) f.t -= dt; game.flares = game.flares.filter((f) => f.t > 0);
     // 빛 목록

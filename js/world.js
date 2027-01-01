@@ -597,7 +597,7 @@
       case 'ruin': s = S.ruin[v % 3]; break; case 'locker': s = S.locker; break; case 'crate': s = S.crate; break; case 'stump': { const kd = W.treeKind(tx, ty); if (dt.cut != null) { const set = S.trees[kd]; s = W.treeCut(set[v % set.length], kd).stump; } else s = S.stumps[kd] || S.stump; break; } // 벤 나무는 그 나무의 밑동이 그대로 남음
       case 'wall': s = S.wall; break; case 'door': s = S.door[dt.open ? 1 : 0]; break;
       case 'torch': s = dt.fuel > 0 ? S.torch[fr] : S.torch[0]; break;
-      case 'campfire': s = dt.fuel > 0 ? S.campfire[fr] : S.campfire[0]; break;
+      case 'campfire': s = dt.fuel > 0 ? S.campfire[fr] : S.campfireOut; break; // 꺼지면 불꽃 없이 숯 · 재만
       case 'lamp': s = S.lamp[dt.fuel > 0 ? 1 : 0]; break; case 'uvlamp': s = S.lamp[dt.fuel > 0 ? 1 : 0]; break;
       case 'trap': s = S.trap[dt.shut ? 1 : 0]; break; case 'lure': s = S.lure[dt.on > 0 && fr ? 1 : 0]; break;
       case 'fence': s = G.game && G.game.memory ? S.fenceNew : S.fence[v % 2]; break; case 'well': s = G.game && G.game.memory ? S.wellNew : S.well; break; // 회상 속에서는 멀쩡한 모습
@@ -631,6 +631,12 @@
     else ctx.drawImage(s, sx, sy);
     if (fade) ctx.globalAlpha = 1;
     if (d.id === 'sdoor' && !dt.open && dt.card) { const CC = { white: '#e8ecf0', blue: '#4a8ae0', red: '#d84040', black: '#2a2a30', cell: '#c8a040' }; ctx.fillStyle = CC[dt.card] || '#888'; ctx.fillRect(sx + 3, sy + 13, s.width - 6, 2); ctx.fillStyle = dt.lit ? '#60e070' : '#e05040'; ctx.fillRect(sx + s.width - 5, sy + 18, 2, 2); }
+    if (d.id === 'campfire' && dt.fuel <= 0 && dt.smoke > 0) { // 막 꺼진 모닥불: 가는 연기만 피어오름
+      const now = performance.now() / 1000, A = Math.min(1, dt.smoke / 40);
+      for (let k = 0; k < 7; k++) { const q = ((now * 0.35 + k / 7 + G.hash(tx, ty, k) * 0.1) % 1), rr = 1.5 + q * 4.5;
+        ctx.fillStyle = `rgba(160,156,150,${(0.55 * (1 - q) * A).toFixed(3)})`; ctx.beginPath();
+        ctx.arc(sx + 12 + Math.sin(now * 1.3 + k * 1.9) * (1 + q * 5) + q * 4, sy + 13 - q * 30, rr, 0, 6.283); ctx.fill(); }
+    }
     if (d.id === 'uvlamp' && dt.fuel > 0) { ctx.fillStyle = '#b48aff'; ctx.fillRect(sx + 4, sy + 3, 8, 9); ctx.fillStyle = '#e8d8ff'; ctx.fillRect(sx + 5, sy + 4, 2, 6); }
     // 부서지는 중인 벽: 금
     if (d.built && d.bhp && dt.hp < d.bhp * 0.6) { ctx.fillStyle = 'rgba(0,0,0,0.6)'; for (let k = 0; k < 7; k++) { ctx.fillRect(sx + 6 + (k % 2), sy + 10 + k * 2, 1, 2); ctx.fillRect(sx + 15 - (k % 2), sy + 14 + k * 2, 1, 2); } }
