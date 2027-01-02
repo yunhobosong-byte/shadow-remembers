@@ -68,7 +68,7 @@
     G.memory.abort(); if (G.facility.clearCk) G.facility.clearCk(); // 같은 슬롯에 남은 옛 격리동 체크포인트 지움
     const seed = (Math.random() * 1e9) | 0;
     W.generate(seed);
-    game.p = { x: W.spawn.x, y: W.spawn.y, dir: 0, f: 0, hp: 100, food: 100, sanity: 100, sta: 100, lan: { on: true, fuel: 80 }, hidden: false, noise: 0, inv: { wood: 4, fiber: 3, berry: 4, torch: 2 }, bed: { x: W.home.x - 2, y: W.home.y - 2 } };
+    game.p = { x: W.spawn.x, y: W.spawn.y, dir: 0, f: 0, hp: 100, food: 100, sanity: 100, sta: 100, lan: { on: true, fuel: 80 }, hidden: false, noise: 0, inv: { wood: 4, fiber: 3, berry: 4 }, bed: { x: W.home.x - 2, y: W.home.y - 2 } };
     game.t = 20; game.day = 1; game.monster = MN.fresh(1); game.research = {}; game.log = []; game.chest = {}; game.seenBiome = {}; game.seen = new Set(); game.playT = 0;
     game.story = { notes: [0], read: {}, ended: false, miss: 0 };
     game.journal('낯선 숲에서 눈을 떴다. 해가 지기 전에 빛을 만들어야 한다.');

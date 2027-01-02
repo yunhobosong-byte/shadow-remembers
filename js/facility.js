@@ -393,17 +393,34 @@
     f.start = f.T(2, 15); f.safe = f.T(20, 7); pt('booth', 41, 9); pt('exit', 70, 15);
     f.cfg = { t: 350, power: 'on', hold: true, dark: 0.88, amb: 0.04 };
   }
+  // 위에서 본 건물: 칸은 막고(보이지 않는 벽), 옥상 · 정면 창문 그림을 얹음
+  function building(x, y, w, h, seed) {
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { clearTile(GX(i), GY(j)); put(i, j, 61); }
+    const RS = G.RS, key = 'roof' + seed;
+    if (!pic[key]) pic[key] = mk(w * RS, h * RS, (c, r) => {
+      const R = srng(seed * 97), W2 = w * RS, H2 = h * RS, face = RS * 1.5;
+      r(0, 0, W2, H2 - face, '#44474c'); r(0, 0, W2, 3, '#6a6e74'); r(0, 0, 3, H2 - face, '#5c6066'); r(W2 - 3, 0, 3, H2 - face, '#2e3034'); // 옥상 · 난간
+      for (let yy = 8; yy < H2 - face - 4; yy += 12) r(4, yy, W2 - 8, 1, 'rgba(0,0,0,0.18)');
+      for (let k = 0; k < 900; k++) r(R() * W2 | 0, R() * (H2 - face) | 0, 2, 1, R() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,255,255,0.05)');
+      for (let k = 0; k < 3 + (seed % 3); k++) { const ax = 10 + R() * (W2 - 50) | 0, ay = 10 + R() * (H2 - face - 40) | 0; r(ax + 2, ay + 18, 26, 4, 'rgba(0,0,0,0.35)'); r(ax, ay, 26, 18, '#8a8e92'); r(ax, ay, 26, 2, '#a8acb0'); for (let q = 0; q < 4; q++) r(ax + 3 + q * 6, ay + 5, 3, 9, '#5a5e62'); } // 실외기
+      { const tx = W2 - 60 - R() * 40 | 0, ty = 14; r(tx + 3, ty + 30, 34, 5, 'rgba(0,0,0,0.35)'); r(tx, ty, 34, 30, '#4a6a8a'); r(tx, ty, 34, 3, '#6a8aaa'); } // 물탱크
+      r(0, H2 - face, W2, face, '#6a6660'); r(0, H2 - face, W2, 3, '#8a867e'); // 정면
+      for (let wx = 10; wx < W2 - 20; wx += 22) { const lit = R() < 0.12; r(wx, H2 - face + 8, 14, 14, lit ? '#c8b070' : '#1e2228'); r(wx, H2 - face + 8, 14, 2, lit ? '#e0d090' : '#3a4048'); }
+      { const dx = W2 / 2 - 12 | 0; r(dx, H2 - face + 4, 24, face - 4, '#2a2624'); r(dx + 2, H2 - face + 6, 20, face - 8, '#3e4a52'); r(dx + 11, H2 - face + 6, 2, face - 8, '#22282c'); } // 현관 유리문
+      r(0, H2 - 4, W2, 4, 'rgba(0,0,0,0.4)');
+    });
+    prop(key, x, y + h - 1, RS / 2, h * RS - RS / 2);
+  }
   function buildH4(f) {
     B = f; fillArea(f); const GR = W.GR;
     carve(0, 0, 64, 40, GR.conc);
     carve(0, 16, 64, 6, GR.asph); carve(28, 0, 6, 40, GR.asph);        // 큰길 두 개가 만나는 사거리
     walls();
-    for (const [x, y, w, h, g] of [[2, 2, 22, 11, [[12, 12]]], [38, 2, 24, 11, [[44, 12], [50, 12]]], [2, 26, 22, 12, [[14, 26]]], [38, 26, 24, 12, [[46, 26]]]]) box(x, y, w, h, g);
+    for (const [x, y, w, h, seed] of [[2, 2, 22, 11, 1], [38, 2, 24, 11, 2], [2, 26, 22, 12, 3], [38, 26, 24, 12, 4]]) building(x, y, w, h, seed);
     for (const [x, y] of [[4, 17], [12, 20], [40, 18], [52, 20], [29, 6], [31, 30], [58, 17]]) car(x, y);
     for (const [x, y] of [[26, 14], [36, 23], [26, 24]]) put(x, y, 69);
     put(44, 24, 70); put(45, 24, 61); put(20, 24, 70); put(21, 24, 61);
-    put(6, 5, 59); put(10, 5, 59); put(48, 5, 58); put(52, 5, 58); put(56, 5, 58); put(44, 30, 59);
-    f.start = f.T(31, 38); pt('cross', 31, 19); pt('shop', 50, 11); pt('apt', 14, 25); pt('bench', 44, 25); pt('pole', 36, 23);
+    f.start = f.T(31, 38); pt('cross', 31, 19); pt('shop', 50, 11); pt('apt', 13, 38); pt('bench', 44, 25); pt('pole', 36, 23);
     f.cfg = { t: 120, power: 'none', dark: 0.22, amb: 0.55 };
   }
 
@@ -436,7 +453,7 @@
     buildAll(); enterFloor(S.floor, opt.resume ? 'resume' : 'start');
   };
   function freshPlayer(pos) {
-    if (!S.winv) S.winv = game.p && game.p.inv && !game.p._fac ? game.p.inv : {}; // 바깥에서 들고 온 가방은 그대로 (잡혀도 안 없어짐)
+    if (!S.winv || !S.winvClean) { S.winv = {}; S.winvClean = 1; } // 격리동에 끌려오면 바깥에서 들고 있던 것은 모두 빼앗김 (예전 저장의 가방도 비움)
     game.p = { x: pos.x, y: pos.y, dir: 0, f: 0, hp: 100, food: S.sed, sanity: 100, sta: 100, lan: { on: !!S.flags.gotTorch, fuel: S.lan }, hidden: false, noise: 0, inv: S.winv, bed: { x: 0, y: 0 }, _fac: true };
   }
   function enterFloor(id, how) {
