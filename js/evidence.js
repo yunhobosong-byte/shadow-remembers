@@ -156,11 +156,15 @@
     x.fillStyle = 'rgba(120,100,70,0.75)'; for (let i = -10; i < 1; i += 2.4) x.fillRect(-3.4, i, 6.8, 1); for (let i = 5; i < 10; i += 2.2) x.fillRect(-2.6, i, 5.2, 0.9); // 밑창 무늬
     x.restore();
   }
-  function barePrint(x, px, py, a, s, left) {
+  function barePrint(x, px, py, a, s, left, smear) {
     x.save(); x.translate(px, py); x.rotate(a); x.scale(left ? -s : s, s);
-    dent(x, () => { x.beginPath(); x.ellipse(0.4, -3, 3.4, 5, 0.1, 0, 7); x.ellipse(-0.6, 6, 2.6, 3.2, 0, 0, 7); x.rect(-2.2, 0, 3.6, 5); });
-    x.fillStyle = 'rgba(150,130,96,0.6)'; x.fillRect(-2.4, 1, 1.4, 3); // 발 안쪽 아치
-    for (const [tx, ty, r] of [[-2.2, -9.4, 1.5], [0, -10, 1.1], [1.7, -9.6, 1], [3, -8.7, 0.9], [3.9, -7.4, 0.8]]) dent(x, () => { x.beginPath(); x.arc(tx, ty, r, 0, 7); });
+    if (smear) { // 끄는 맨발: 발끝이 땅에서 떨어지지 않아 앞 걸음에서부터 가는 긁힌 줄 두 가닥이 이어짐 (엄지 · 새끼발가락 쪽)
+      for (const [tx, w, al] of [[-2.2, 1.3, 0.7], [0.6, 0.8, 0.45], [3.4, 0.9, 0.55]]) for (let yy = -8; yy < 40; yy += 1) { if (((yy * 7 + 3) % 11) < 2) continue; const f = 1 - Math.max(0, yy - 10) / 34; x.fillStyle = `rgba(28,20,12,${(al * f).toFixed(2)})`; x.fillRect(tx + Math.sin(yy * 0.32 + tx) * 0.6 - w / 2, yy, w, 1.1); }
+      x.fillStyle = 'rgba(160,136,98,0.7)'; x.fillRect(-3.4, -12.2, 8.4, 1.2); // 발끝 앞에 밀려 쌓인 흙
+    }
+    // 맨발 모양: 발볼 · 바깥 날 · 뒤꿈치 (안쪽 아치는 비어 있음) + 따로 떨어진 발가락 다섯
+    dent(x, () => { x.beginPath(); x.ellipse(0.7, -3.6, 3.7, 3.1, 0.05, 0, 7); x.ellipse(2, 1.4, 1.9, 3.6, 0, 0, 7); x.ellipse(0.4, 6.4, 2.8, 3.1, 0, 0, 7); }); // 끄는 발은 발바닥 전체가 닿아 아치가 메워짐
+    for (const [tx, ty, r] of [[-2.2, -9.2, 1.7], [0.2, -10, 1.15], [2, -9.5, 1.05], [3.4, -8.5, 0.95], [4.4, -7.1, 0.85]]) dent(x, () => { x.beginPath(); if (smear) x.ellipse(tx, ty + r * 0.8, r * 0.9, r * 1.9, 0, 0, 7); else x.arc(tx, ty, r, 0, 7); }); // 끄는 발은 발가락이 뒤로 뭉개져 길쭉함
     x.restore();
   }
   function footprintsClose() {
@@ -182,12 +186,14 @@
       dent(x, () => { x.beginPath(); x.moveTo(0, yy - 2); for (let i = 0; i <= 176; i += 8) x.lineTo(i, yy - 2 + Math.sin(i * 0.05 + yy) * 2); for (let i = 176; i >= 0; i -= 8) x.lineTo(i, yy + 3 + Math.sin(i * 0.05 + yy) * 2); x.closePath(); }, 'rgba(30,22,14,0.75)');
       x.fillStyle = 'rgba(150,126,90,0.7)'; for (let i = 0; i < 176; i += 2) x.fillRect(i, yy + 4 + Math.sin(i * 0.05 + yy) * 2 + R() * 1.5, 2, 1);
     }
-    for (let i = 0; i < 4; i++) { const fx = 26 + i * 40 + R() * 10; for (let j = 0; j < 4; j++) dent(x, () => { x.beginPath(); x.ellipse(fx + j * 3, 24 + R() * 3, 0.8, 3, 0.2, 0, 7); }); }
-    // 돌아 나온 걸음: 오른발은 또렷, 왼발은 질질 끌려 길게 번짐
-    for (let i = 0; i < 6; i++) {
-      const t = 14 + i * 28;
-      const cy = Math.sin(i * 0.8) * 4, j = (R() - 0.5) * 0.3;
-      if (i % 2) bootPrint(x, 176 - t, 93 + cy, -Math.PI / 2 + j, 1.3); else bootPrint(x, 176 - t, 81 + cy, -Math.PI / 2 + 0.2 + j, 1.3, true); // 왼발은 바깥으로 틀어진 채 끌림
+    // 끌려간 방향(왼쪽 = 숲): 고랑 안에 밀려 쌓인 흙이 '<' 모양으로 왼쪽을 향함 · 손가락 자국은 오른쪽으로 길게 긁힘
+    for (const yy of [34, 46]) for (let i = 12; i < 176; i += 22) { const y0 = yy + 0.5 + Math.sin(i * 0.05 + yy) * 2; x.fillStyle = 'rgba(160,136,98,0.75)'; for (let k = 0; k < 5; k++) { x.fillRect(i + k, y0 - k * 0.7 - 0.5, 1, 1); x.fillRect(i + k, y0 + k * 0.7 + 0.5, 1, 1); } }
+    for (let i = 0; i < 4; i++) { const fx = 26 + i * 40 + R() * 10; for (let j = 0; j < 4; j++) dent(x, () => { x.beginPath(); x.ellipse(fx + j * 0.8 + 3, 20.5 + j * 2.2 + R(), 3.6, 0.75, 0.04, 0, 7); }); }
+    // 돌아 나온 걸음: 맨발. 오른발은 또렷, 왼발은 질질 끌려 길게 번짐 (도윤의 걸음을 흉내 냄)
+    for (let i = 0; i < 5; i++) {
+      const t = 22 + i * 34;
+      const cy = Math.sin(i * 0.8) * 3, j = (R() - 0.5) * 0.25;
+      if (i % 2) barePrint(x, t, 96 + cy, Math.PI / 2 + j, 1.6, false); else barePrint(x, t, 80 + cy, Math.PI / 2 - 0.15 + j, 1.6, true, true); // 끌려간 쪽(왼쪽 = 숲)의 반대, 마을 쪽(오른쪽)으로 걸어 나옴 · 왼발은 바깥으로 틀어진 채 끌림
     }
     // 깨진 등불 유리
     for (let k = 0; k < 10; k++) { x.fillStyle = `rgba(230,220,180,${0.5 + R() * 0.4})`; x.fillRect(150 + R() * 18 | 0, 56 + R() * 8 | 0, 1 + (R() * 2 | 0), 1); }
@@ -195,41 +201,182 @@
     return c;
   }
 
-  const MAKERS = { family: familyPhoto, squad: squadPhoto, prints: footprintsClose, drag: dragClose };
+  // ---------------- 종이 문서 (편지 · 일기 · 명부 · 공고문 · 쪽지) — 픽셀이 아닌 고해상도 ----------------
+  const HAND = 'NanumPen', PRINT = 'Batang, 바탕, "Noto Serif KR", "Nanum Myeongjo", serif';
+  EV.fontsReady = () => !document.fonts || document.fonts.check('27px ' + HAND);
+  if (document.fonts) document.fonts.load('27px ' + HAND).catch(() => {});
+  // rows: 문자열('' = 빈 줄) 또는 { t, strike, blot, bold, right, center, color, size, indent, shake }
+  function hdPaper(o) {
+    const S = 2, W = o.w || 440, pad = o.pad || 34, hand = !o.print, R = rng(o.seed || 5);
+    const font = (r) => hand ? `${r.size || 27}px ${HAND}, cursive` : `${r.bold ? 'bold ' : ''}${r.size || 16}px ${PRINT}`;
+    const lh = o.lh || (hand ? 33 : 27);
+    const m = canvas(4, 4).getContext('2d'), lines = [];
+    for (const r0 of o.rows) {
+      const r = typeof r0 === 'string' ? { t: r0 } : r0;
+      if (r.cells) { lines.push(r); continue; }
+      if (!r.t) { lines.push({ t: '' }); continue; }
+      m.font = font(r); const maxW = W - pad * 2 - (r.indent || 0); let cur = '';
+      for (const word of r.t.split(' ')) { const test = cur ? cur + ' ' + word : word; if (m.measureText(test).width > maxW && cur) { lines.push(Object.assign({}, r, { t: cur })); cur = word; } else cur = test; }
+      lines.push(Object.assign({}, r, { t: cur }));
+    }
+    const top = o.top || pad + (hand ? 22 : 18), H = o.h || Math.ceil(top + (lines.length - 1) * lh + pad + 14);
+    const c = canvas(W * S, H * S), x = c.getContext('2d'); c._hd = S; x.scale(S, S);
+    // 종이: 바탕 · 섬유 · 얼룩
+    x.fillStyle = o.bg || '#ece2c6'; x.fillRect(0, 0, W, H);
+    for (let k = 0; k < W * H / 60; k++) { x.fillStyle = R() < 0.5 ? 'rgba(140,110,60,0.06)' : 'rgba(255,252,240,0.10)'; x.fillRect(R() * W, R() * H, 1 + R() * 4, 0.6); }
+    for (let k = 0; k < 5; k++) { const cx = R() * W, cy = R() * H, rr = 20 + R() * 60, g = x.createRadialGradient(cx, cy, 0, cx, cy, rr); g.addColorStop(0, 'rgba(170,130,70,0.12)'); g.addColorStop(0.85, 'rgba(170,130,70,0.05)'); g.addColorStop(1, 'rgba(150,110,50,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); }
+    if (o.lined) { x.fillStyle = o.lineCol || 'rgba(80,120,170,0.30)'; for (let y = top + 8; y < H - 10; y += lh) x.fillRect(pad - 14, y, W - pad * 2 + 28, 1); if (o.margin) { x.fillStyle = 'rgba(200,70,60,0.40)'; x.fillRect(pad - 8, 0, 1.2, H); } }
+    if (o.ruled) { x.fillStyle = 'rgba(50,40,30,0.45)'; for (let i = o.ruled; i < lines.length; i++) x.fillRect(pad - 8, top + i * lh + 8, W - pad * 2 + 16, 0.8); if (o.cols) for (const cx of o.cols) x.fillRect(cx, top + (o.ruled - 1) * lh + 8, 0.8, (lines.length - o.ruled + 1) * lh); }
+    if (o.holes) { for (let y = 30; y < H - 10; y += 52) { x.fillStyle = '#141210'; x.beginPath(); x.arc(14, y, 4.5, 0, 7); x.fill(); } }
+    // 글씨
+    lines.forEach((r, i) => {
+      if (r.cells) { // 표 한 줄: 칸마다 정해진 자리에
+        const y = top + i * lh; x.font = font(r); x.fillStyle = r.color || o.ink || '#1e1a16'; x.textBaseline = 'alphabetic'; let end = 0;
+        for (const [t, cx] of r.cells) { x.globalAlpha = 0.9 + R() * 0.1; x.fillText(t, cx, y); end = cx + x.measureText(t).width; } x.globalAlpha = 1;
+        if (r.strike) { x.strokeStyle = r.strikeCol || '#333'; x.lineWidth = 1.6; for (let k = 0; k < (r.strike > 1 ? 2 : 1); k++) { const sy = y - 5 + k * 3; x.beginPath(); x.moveTo(r.cells[0][1] - 4, sy + (R() - 0.5) * 2); for (let xx = r.cells[0][1]; xx < end + 6; xx += 8) x.lineTo(xx, sy + (R() - 0.5) * 2.6); x.stroke(); } }
+        return;
+      }
+      if (!r.t) return;
+      const y = top + i * lh; x.font = font(r); x.textBaseline = 'alphabetic';
+      const ink = r.color || o.ink || (hand ? '#1d2b4f' : '#1e1a16'), shake = (r.shake || 1) * (hand ? 1 : 0);
+      const tw = x.measureText(r.t).width; let px = pad + (r.indent || 0); if (r.right) px = W - pad - tw; if (r.center) px = (W - tw) / 2;
+      const x0 = px, tilt = hand ? (R() - 0.5) * 0.012 : 0;
+      x.save(); x.translate(x0, y); x.rotate(tilt); let cx = 0;
+      for (const ch of r.t) {
+        const w = x.measureText(ch).width;
+        x.globalAlpha = hand ? 0.74 + R() * 0.26 : 0.9 + R() * 0.1; x.fillStyle = ink;
+        x.fillText(ch, cx + (hand ? (R() - 0.5) * 0.6 * shake : 0), hand ? (R() - 0.5) * 1.4 * shake : 0);
+        cx += w + (hand && shake > 1 ? (R() - 0.3) * shake : 0);
+      }
+      x.restore(); x.globalAlpha = 1;
+      if (r.strike) { x.strokeStyle = r.strikeCol || ink; x.lineWidth = hand ? 1.8 : 1.3; for (let k = 0; k < (r.strike > 1 ? 2 : 1); k++) { const sy = y - (hand ? 8 : 5) + k * 3; x.beginPath(); x.moveTo(x0 - 3, sy + (R() - 0.5) * 2); for (let xx = x0; xx < x0 + cx + 4; xx += 8) x.lineTo(xx, sy + (R() - 0.5) * 2.4); x.stroke(); } }
+      if (r.blot) { const bx = x0 + cx * (0.3 + R() * 0.5), by = y - 6, g = x.createRadialGradient(bx, by, 0, bx, by, 16); g.addColorStop(0, 'rgba(40,60,110,0.30)'); g.addColorStop(0.6, 'rgba(40,60,110,0.12)'); g.addColorStop(1, 'rgba(40,60,110,0)'); x.fillStyle = g; x.fillRect(bx - 18, by - 18, 36, 36); }
+    });
+    if (o.extra) o.extra(x, W, H, R);
+    if (o.wet) for (let k = 0; k < 6; k++) { const cx = pad + R() * (W - pad * 2), cy = top + R() * (H - top - pad), rr = 18 + R() * 30, g = x.createRadialGradient(cx, cy, 0, cx, cy, rr); g.addColorStop(0, 'rgba(60,70,90,0.20)'); g.addColorStop(0.7, 'rgba(120,110,90,0.12)'); g.addColorStop(1, 'rgba(120,110,90,0)'); x.fillStyle = g; x.fillRect(cx - rr, cy - rr, rr * 2, rr * 2); }
+    if (o.frost) { const g = x.createLinearGradient(0, 0, 0, H); g.addColorStop(0, 'rgba(220,235,245,0.30)'); g.addColorStop(0.3, 'rgba(220,235,245,0)'); g.addColorStop(0.8, 'rgba(220,235,245,0)'); g.addColorStop(1, 'rgba(220,235,245,0.35)'); x.fillStyle = g; x.fillRect(0, 0, W, H); }
+    // 접힌 자국
+    for (const f of o.folds || []) { const gy = f * H, g = x.createLinearGradient(0, gy - 4, 0, gy + 4); g.addColorStop(0, 'rgba(90,70,40,0)'); g.addColorStop(0.45, 'rgba(90,70,40,0.22)'); g.addColorStop(0.55, 'rgba(255,252,240,0.30)'); g.addColorStop(1, 'rgba(255,252,240,0)'); x.fillStyle = g; x.fillRect(0, gy - 4, W, 8); }
+    // 가장자리 바램
+    const vg = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.3, W / 2, H / 2, Math.max(W, H) * 0.75); vg.addColorStop(0, 'rgba(120,90,40,0)'); vg.addColorStop(1, 'rgba(110,75,35,0.32)'); x.fillStyle = vg; x.fillRect(0, 0, W, H);
+    // 찢김 · 닳은 가장자리
+    x.globalCompositeOperation = 'destination-out'; x.fillStyle = '#000';
+    if (o.torn) { const t0 = typeof o.torn === 'number' ? o.torn : 0.45; x.beginPath(); x.moveTo(W + 2, H * t0); let yy = H * t0; for (let xx = W; xx > W * 0.3; xx -= 4) { yy += (H * (1 - t0) / (W * 0.7 / 4)) * (0.6 + R() * 0.8); x.lineTo(xx, Math.min(H + 2, yy)); } x.lineTo(W * 0.3, H + 2); x.lineTo(W + 2, H + 2); x.closePath(); x.fill(); }
+    for (let i = 0; i < W; i += 2) { if (R() < 0.12) x.fillRect(i, 0, 2, R() * 1.6); if (R() < 0.12) x.fillRect(i, H - R() * 1.6, 2, 2); }
+    for (let i = 0; i < H; i += 2) { if (R() < 0.12) x.fillRect(0, i, R() * 1.6, 2); if (R() < 0.12) x.fillRect(W - R() * 1.6, i, 2, 2); }
+    x.globalCompositeOperation = 'source-over';
+    return c;
+  }
+  EV.paper = hdPaper;
+  function letterDoc() {
+    return hdPaper({ seed: 71, lined: true, folds: [1 / 3, 2 / 3], rows: [
+      '은주 보아라.',
+      '밥은 거르지 말고 잘 지내지?',
+      '',
+      '요 며칠 동네가 뒤숭숭하다.',
+      '뒷산에 없던 길이 하나 났는데,',
+      '네 아빠가 그리로 나무하러 가서',
+      { t: '나흘째 안 돌아온다.', blot: 1 },
+      { t: '이장님은 산사태라고만 하더라.', strike: 1 },
+      '',
+      '밤이면 누가 바깥에서 이름을 부른다.',
+      '처음엔 옆집 할매 목소리였고,',
+      '그다음엔 네 아빠 목소리였다.',
+      '대답하면 안 된다 해서 가만히 있었다.',
+      '',
+      '그런데 어젯밤엔 네 목소리였다.',
+      '마당에서 「엄마」 하고 부르더라.',
+      { t: '대답 안 했다. 잘했지?', blot: 1, shake: 1.6 },
+      '',
+      '추석엔 내려오지 마라.',
+      { t: '절대 오지 마라.', size: 31 },
+      { t: '— 엄마가. 7월 9일', right: 1 }
+    ] });
+  }
+  function diaryDoc() {
+    return hdPaper({ seed: 33, lined: true, margin: true, holes: true, pad: 44, ink: '#2a2622', rows: [
+      { t: '7월 3일 흐림', color: '#5a3a22' },
+      '뒷산 숲이 이상하다. 어제는 없던 길이 나 있다.',
+      '애 아빠가 그 길로 나무하러 갔다. 저녁이 되도록 안 온다.',
+      { t: '7월 4일 비', color: '#5a3a22' },
+      '동네 사람들이랑 찾으러 갔다. 길이 자꾸 길어져서 끝까지 못 갔다.',
+      '밤에 문밖에서 애 아빠 목소리가 났다. 문 열라고, 춥다고.',
+      { t: '이장님이 절대 열지 말랬다. 열지 않았다.', blot: 1 },
+      { t: '7월 5일', color: '#5a3a22' },
+      '아침에 문 앞에 맨발 자국. 신발 신고 나간 사람인데.',
+      '밥상에 숟가락 네 개 놓았다. 애 아빠 것까지.',
+      { t: '애들한테는 아빠 곧 온다고', strike: 1 },
+      { t: '7월 6일', color: '#5a3a22' },
+      { t: '작은애가 밤에 「아빠?」 하고 대답했다.', shake: 2 },
+      { t: '아침에 작은애 이불이 비어 있다.', shake: 2.4 },
+      { t: '대답하지 마 대답하지 마', color: '#7a1c16', shake: 3.2, size: 30 }
+    ] });
+  }
+  function registerDoc() {
+    const P = [['김순례', '농업'], ['박정호', '농업'], ['이말순', '무직'], ['최영길', '광업'], ['박덕배', '농업'], ['정금자', '농업'], ['한동수', '광업'], ['오복희', '농업'], ['유재필', '운송'], ['김영자', '농업'], ['서만석', '광업'], ['조분이', '무직'], ['문태식', '농업']];
+    const C3 = [46, 120, 300], rows = [{ t: '무월리 주민 명부', bold: 1, center: 1, size: 20 }, { t: '1994년 작성 · 42명 · 제3쪽', center: 1, color: '#5a5040', size: 13 }, { cells: [['번호', C3[0]], ['성명', C3[1]], ['직업', C3[2]]], bold: 1, size: 14 }];
+    P.forEach(([n, j], i) => rows.push({ cells: [[String(29 + i), C3[0]], [n, C3[1]], [j, C3[2]]], strike: 1 + (i % 4 === 1 ? 1 : 0), strikeCol: 'rgba(40,40,40,0.8)' }));
+    rows.push({ cells: [['42', C3[0]], ['박만수', C3[1]], ['이장', C3[2]]], bold: 1 });
+    return hdPaper({ seed: 52, print: true, lh: 27, bg: '#e4dabb', ruled: 3, cols: [100, 280], rows });
+  }
+  function noticeDoc() {
+    return hdPaper({ seed: 19, print: true, lh: 30, torn: 0.42, bg: '#eee6ce', rows: [
+      { t: '알      림', bold: 1, center: 1, size: 24 },
+      { t: '무월리 이장', center: 1, color: '#5a5040', size: 14 },
+      '',
+      '1. 해가 진 뒤에는 집집마다 등을 하나씩 반드시 켜 둘 것.',
+      '2. 어둠 속에서 이름을 부르는 소리가 나도 대답하지 말 것.',
+      '3. 뒷산에 새로 난 길로는 절대 들어가지 말 것.',
+      '4. 집 나간 가족이 밤에 돌아와 문을 두드려도 날이 밝기 전에는 절대 문을 열지 말 것.',
+      '',
+      { t: '1994. 7. 5.', right: 1, size: 14 }
+    ], extra: (x, W) => { x.save(); x.globalAlpha = 0.75; x.strokeStyle = '#a0281e'; x.lineWidth = 2; x.beginPath(); x.arc(W - 70, 74, 17, 0, 7); x.stroke(); x.fillStyle = '#a0281e'; x.font = `bold 13px ${PRINT}`; x.textAlign = 'center'; x.fillText('이장', W - 70, 79); x.restore(); } });
+  }
+  // 기록 조각(쪽지)을 종이로: 관리청 문서는 인쇄, 나머지는 손글씨
+  const TYPED = { '작전 지시서': 1, '관리청 신입 교육 자료': 1, '보고서 사본': 1, '찢어진 마을 공고문': 1 };
+  EV.notePaper = function (n, idx) {
+    const typed = !!TYPED[n.title], rows = n.text.split('\n');
+    rows.push(''); rows.push({ t: n.from, right: 1, size: typed ? 14 : 23, color: typed ? '#4a4034' : undefined });
+    return hdPaper({ seed: 100 + idx * 7, print: typed, lined: !typed, w: 460, rows, torn: n.title === '찢어진 마을 공고문', wet: n.title === '젖은 종이', frost: n.title === '얼어붙은 편지', folds: typed ? [0.5] : [] });
+  };
+
+  const MAKERS = { family: familyPhoto, squad: squadPhoto, prints: footprintsClose, drag: dragClose, letter: letterDoc, diary: diaryDoc, register: registerDoc, notice: noticeDoc };
   const cache = {};
-  function art(kind) { if (!cache[kind]) cache[kind] = MAKERS[kind](); return cache[kind]; }
+  function art(kind) { if (!cache[kind]) { const a = MAKERS[kind](); if (!a._hd || EV.fontsReady()) cache[kind] = a; return a; } return cache[kind]; }
 
   // 화면에 띄우기
   EV.show = function (kind, caption, done) {
     let el = document.getElementById('evidence');
     if (!el) {
       el = document.createElement('div'); el.id = 'evidence'; el.className = 'hidden';
-      el.innerHTML = '<div class="ev-card"><canvas></canvas><div class="ev-cap"></div><div class="ev-next">아무 키나 클릭 · 닫기</div></div>';
+      el.innerHTML = '<div class="ev-card"><canvas></canvas><div class="ev-cap"></div><div class="ev-next">Space · 닫기</div></div>';
       document.body.appendChild(el);
     }
     const src = art(kind), cv = el.querySelector('canvas');
     cv.width = src.width; cv.height = src.height; cv.getContext('2d').drawImage(src, 0, 0);
-    const sc = Math.max(2, Math.floor(Math.min(innerWidth * 0.7 / src.width, innerHeight * 0.62 / src.height)));
-    cv.style.width = src.width * sc + 'px'; cv.style.height = src.height * sc + 'px';
-    cv.style.transform = kind === 'family' || kind === 'squad' ? 'rotate(-1.6deg)' : 'none';
+    if (src._hd) { const bw = src.width / src._hd, bh = src.height / src._hd, k = Math.min(innerWidth * 0.8 / bw, (innerHeight - 90) / bh, 1.5); cv.style.width = bw * k + 'px'; cv.style.height = bh * k + 'px'; cv.style.imageRendering = 'auto'; }
+    else { const sc = Math.max(1, Math.min(Math.floor(innerWidth * 0.7 / src.width), Math.floor((innerHeight - 90) / src.height), Math.max(2, Math.floor(innerHeight * 0.62 / src.height)))); cv.style.width = src.width * sc + 'px'; cv.style.height = src.height * sc + 'px'; cv.style.imageRendering = 'pixelated'; }
+    cv.style.transform = kind === 'family' || kind === 'squad' ? 'rotate(-1.6deg)' : kind === 'letter' || kind === 'notice' ? 'rotate(1deg)' : 'none';
     el.querySelector('.ev-cap').textContent = caption || '';
     el.classList.remove('hidden'); EV.open = true;
     G.audio && G.audio.play && G.audio.play('rustle', 0, 0);
     const t0 = performance.now();
     const close = (e) => {
-      if (performance.now() - t0 < 350) return; // 연타로 바로 닫히지 않게
+      if (e && e.type === 'keydown' && e.code !== 'Space' && e.code !== 'Escape') return; // 스페이스로 넘김
+      if (performance.now() - t0 < 1000) return; // 읽을 틈 없이 바로 닫히지 않게 (1초)
       if (e) { e.preventDefault(); e.stopPropagation(); }
-      removeEventListener('keydown', close, true); el.removeEventListener('mousedown', close);
+      removeEventListener('keydown', close, true); el.removeEventListener('mousedown', block, true);
       el.classList.add('hidden');
       setTimeout(() => { EV.open = false; G.input.pressed = Object.create(null); if (done) done(); }, 120);
     };
-    addEventListener('keydown', close, true); el.addEventListener('mousedown', close);
+    const block = (e) => { e.preventDefault(); e.stopPropagation(); }; // 클릭으로는 안 닫힘 (뒤로 클릭이 새지도 않게)
+    addEventListener('keydown', close, true); el.addEventListener('mousedown', block, true);
   };
 
   // ---------------- 바닥에 찍히는 작은 자국 ----------------
   const small = {};
   function mkSmall(kind) {
-    const c = canvas(20, 20), x = c.getContext('2d');
+    const c = canvas(20, kind === 'bareDrag' ? 34 : 20), x = c.getContext('2d'); // 끄는 발은 뒤로 긴 고랑이 있어 더 길게
     x.translate(10, 10);
     if (kind !== 'drag') { x.fillStyle = 'rgba(56,40,24,0.38)'; x.beginPath(); x.ellipse(0, 0, 3.4, 5.6, 0, 0, 7); x.fill(); } // 풀이 눌리고 흙이 드러난 자리
     const S = 0.5;
@@ -237,6 +384,7 @@
     else if (kind === 'bootL') bootPrint(x, 0, 0, 0, S, true);
     else if (kind === 'bare') barePrint(x, 0, 0, 0, S, false);
     else if (kind === 'bareL') barePrint(x, 0, 0, 0, S, true);
+    else if (kind === 'bareDrag') barePrint(x, 0, 0, 0, S, true, true); // 끌리는 맨 왼발
     else if (kind === 'drag') { x.fillStyle = 'rgba(70,52,32,0.3)'; x.fillRect(-4, -4, 8, 8); x.fillStyle = 'rgba(26,18,10,0.7)'; x.fillRect(-4, -3, 8, 1.5); x.fillRect(-4, 1.5, 8, 1.5); x.fillStyle = 'rgba(170,146,106,0.5)'; x.fillRect(-4, -1.4, 8, 1); x.fillRect(-4, 3, 8, 1); }
     return c;
   }

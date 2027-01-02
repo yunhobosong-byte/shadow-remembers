@@ -562,13 +562,59 @@
     }
     x.putImageData(im, 0, 0); return c;
   }
-  const mirror = (src) => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const x = c.getContext('2d'); x.translate(src.width, 0); x.scale(-1, 1); x.drawImage(src, 0, 0); return c; };
+  // ---- 고해상도(두 배) 사람 그림: 예전 24×32 좌표로 그리되 실제로는 48×64 — 그 위에 1px 디테일 ----
+  const HD = 2;
+  function cvh(w, h) { const o = cv(w * HD, h * HD); o.x.setTransform(HD, 0, 0, HD, 0, 0); o.c.hd = HD; return o; }
+  // 면마다 1px 명암: 위·왼쪽 가장자리는 밝게, 아래·오른쪽은 어둡게 + 옷감 결 (몸이 1칸씩 들썩여도 무늬가 흔들리지 않게 세로 2칸 주기)
+  function hdShade(c, keep) {
+    const x = c.getContext('2d'), W2 = c.width, H2 = c.height, im = x.getImageData(0, 0, W2, H2), d = im.data, o = new Uint8ClampedArray(d), RW = W2 * 4;
+    const keepSet = keep && keep.length ? new Set(keep.filter(Boolean).map((h) => { const [r, g, b] = rgb(h); return (r << 16) | (g << 8) | b; })) : null;
+    for (let Y = 1; Y < H2 - 1; Y++) {
+      const odd = Y & 1;
+      for (let X = 1, i = (Y * W2 + 1) * 4; X < W2 - 1; X++, i += 4) {
+        if (o[i + 3] < 200) continue;
+        const r = o[i], g = o[i + 1], b = o[i + 2], L = r * 0.3 + g * 0.59 + b * 0.11;
+        if (L < 22 || L > 236) continue;
+        if (keepSet && keepSet.has((r << 16) | (g << 8) | b)) continue;
+        let j = i - RW; const up = o[j + 3] > 150 && (r > o[j] ? r - o[j] : o[j] - r) + (g > o[j + 1] ? g - o[j + 1] : o[j + 1] - g) + (b > o[j + 2] ? b - o[j + 2] : o[j + 2] - b) < 26;
+        j = i - 4; const lf = o[j + 3] > 150 && (r > o[j] ? r - o[j] : o[j] - r) + (g > o[j + 1] ? g - o[j + 1] : o[j + 1] - g) + (b > o[j + 2] ? b - o[j + 2] : o[j + 2] - b) < 26;
+        j = i + RW; const dn = o[j + 3] > 150 && (r > o[j] ? r - o[j] : o[j] - r) + (g > o[j + 1] ? g - o[j + 1] : o[j + 1] - g) + (b > o[j + 2] ? b - o[j + 2] : o[j + 2] - b) < 26;
+        j = i + 4; const rt = o[j + 3] > 150 && (r > o[j] ? r - o[j] : o[j] - r) + (g > o[j + 1] ? g - o[j + 1] : o[j + 1] - g) + (b > o[j + 2] ? b - o[j + 2] : o[j + 2] - b) < 26;
+        let f = 1;
+        if ((!up || !lf) && dn && rt) f = 1.13; else if ((!dn || !rt) && up && lf) f = 0.82;
+        else if (up && lf && dn && rt && (odd ? X % 4 === 1 : X % 4 === 3)) f = 0.93; // 옷감 · 흙 결
+        if (f !== 1) { d[i] = r * f; d[i + 1] = g * f; d[i + 2] = b * f; }
+      }
+    }
+    x.putImageData(im, 0, 0);
+  }
+  // 머리카락 · 털모자 결: 그 색 점에만 가는 세로 결 + 윗부분 윤기
+  function hdHair(c, cols) {
+    const x = c.getContext('2d'), W2 = c.width, H2 = c.height, im = x.getImageData(0, 0, W2, H2), d = im.data, set = new Set(cols.filter(Boolean).map((h) => rgb(h).join(',')));
+    for (let Y = 0; Y < H2; Y++) for (let X = 0; X < W2; X++) { const i = (Y * W2 + X) * 4; if (d[i + 3] < 200 || !set.has(d[i] + ',' + d[i + 1] + ',' + d[i + 2])) continue;
+      const f = X % 3 === (Y & 1) ? 0.78 : (X + 1) % 5 === 0 && (Y & 1) ? 1.35 : 1; d[i] = Math.min(255, d[i] * f + (f > 1 ? 6 : 0)); d[i + 1] = Math.min(255, d[i + 1] * f + (f > 1 ? 6 : 0)); d[i + 2] = Math.min(255, d[i + 2] * f + (f > 1 ? 8 : 0)); }
+    x.putImageData(im, 0, 0);
+  }
+  // 두 배 캔버스에서 바깥 모서리를 한 점씩 깎아 둥글게 (네모난 2×2 덩어리 티가 덜 나게)
+  function hdRound(c) {
+    const x = c.getContext('2d'), W2 = c.width, H2 = c.height, im = x.getImageData(0, 0, W2, H2), d = im.data, o = new Uint8ClampedArray(d);
+    const A = (X, Y) => X < 0 || Y < 0 || X >= W2 || Y >= H2 ? 0 : o[(Y * W2 + X) * 4 + 3];
+    for (let Y = 0; Y < H2; Y++) for (let X = 0; X < W2; X++) {
+      if (A(X, Y) < 200) continue;
+      const u = A(X, Y - 1) < 60, dn = A(X, Y + 1) < 60, l = A(X - 1, Y) < 60, r = A(X + 1, Y) < 60;
+      if ((u && l && A(X - 1, Y - 1) < 60) || (u && r && A(X + 1, Y - 1) < 60) || (dn && l && A(X - 1, Y + 1) < 60 && Y < H2 - 8) || (dn && r && A(X + 1, Y + 1) < 60 && Y < H2 - 8)) {
+        if ((u || dn) && (l || r) && !(u && dn) && !(l && r)) d[(Y * W2 + X) * 4 + 3] = 0;
+      }
+    }
+    x.putImageData(im, 0, 0);
+  }
+  const mirror = (src) => { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.hd = src.hd; const x = c.getContext('2d'); x.translate(src.width, 0); x.scale(-1, 1); x.drawImage(src, 0, 0); return c; };
 
   // ---------------- 플레이어: 후드 망토 · 목도리 · 배낭 · 손에 든 등불 (24×32) ----------------
   // dir 0 앞 · 1 뒤 · 2 왼쪽 · 3 오른쪽, 프레임 0 서기 · 1~4 걷기, lit = 등불 켜짐
   const WALK_N = 6; // 걷기 한 주기 프레임 수
   function drawPlayer(dir, f, lit, pal) {
-    const body = cv(24, 32), x = body.x;
+    const body = cvh(24, 32), x = body.x;
     const C0 = { c: '#4a5a34', cL: '#647a48', cD: '#33402a', cDD: '#232b1c', in: '#140f0c', sk: '#e2b38e', skD: '#b98563', hair: '#3a2618', sc: '#9a3040', scL: '#c24c5a', scD: '#661c28', pa: '#353843', paD: '#24262e', bo: '#2b1f17', boL: '#4a3727', bp: '#6a4c2e', bpL: '#8a6a44', bpD: '#44301c', roll: '#7d6c58', rollD: '#5a4c3e', belt: '#2e2016', bk: '#c8a860', lf: '#26262c', lg: lit ? '#ffcf66' : '#4a4a52', lgL: lit ? '#fff3b8' : '#6a6a74' };
     const C = pal ? Object.assign(C0, pal) : C0; // pal: 옷 색 바꾸기 (회상 속 대원들)
     const walk = f > 0, ph = walk ? (f - 1) / WALK_N * Math.PI * 2 : 0;
@@ -682,8 +728,9 @@
       seg(sx0, sy0, ex, ey, 3, C.cD, C.c); rect(x, Math.round(ex), Math.round(ey), 3, 2, C.sk);
       lantern(Math.round(ex), Math.round(ey) + 2, -fa * 2);
     }
-    outlinePass(body.c, '#0c0a0e');
-    const out = cv(24, 32); rect(out.x, 5, 29, 14, 2, 'rgba(0,0,0,0.38)'); rect(out.x, 7, 31, 10, 1, 'rgba(0,0,0,0.25)'); out.x.drawImage(body.c, 0, 0);
+    hdShade(body.c, ['#ffcf66', '#fff3b8', '#fff8d0', '#ffe890']);
+    hdRound(body.c); outlinePass(body.c, '#0c0a0e');
+    const out = cvh(24, 32); rect(out.x, 5, 29, 14, 2, 'rgba(0,0,0,0.38)'); rect(out.x, 7, 31, 10, 1, 'rgba(0,0,0,0.25)'); out.x.setTransform(1, 0, 0, 1, 0, 0); out.x.drawImage(body.c, 0, 0);
     return out.c;
   }
   // ---------------- 제3지대 관리청 특수조사대 대원 ----------------
@@ -710,7 +757,8 @@
   });
   function drawAgent(dir, f, lit, key) {
     const sp = AGENT[key], C = Object.assign({}, SQUAD, sp, { lg: lit ? '#ffcf66' : '#4a4a52', lgL: lit ? '#fff3b8' : '#6a6a74' });
-    const body = cv(24, 32), x = body.x, has = (g) => sp.gear.includes(g);
+    const body = cvh(24, 32), x = body.x, has = (g) => sp.gear.includes(g), fd = []; // fd: 명암 뒤에 찍을 얼굴 1px 디테일
+    const q = (X, Y, col) => fd.push([X, Y, col]), wb = []; // 반 칸(= 실제 1px) 단위 · wb: 조끼 색 위에만 찍는 점
     const walk = f > 0, ph = walk ? (f - 1) / WALK_N * Math.PI * 2 : 0, sw = walk ? Math.sin(ph) : 0;
     const bob = walk && Math.abs(Math.cos(ph)) > 0.7 ? -1 : 0;
     const P = (X, Y, col) => px(x, X, Y + bob, col), Rr = (X, Y, w, h, col) => rect(x, X, Y + bob, w, h, col);
@@ -743,6 +791,7 @@
         const vh = W - 1;
         if (!sp.novest) {
           for (let Y = sy + 1; Y <= HIP - 2; Y++) for (let X = 12 - vh; X < 12 + vh; X++) P(X, Y, Y === sy + 1 ? C.vL : C.v);
+          for (const wy of [sy + 2.5, sy + 4.5]) for (let X = 12 - vh + 0.5; X < 12 + vh - 0.5; X += 0.5) wb.push([X, wy + bob, (X * 2) % 3 === 0 ? C.vL : C.vD]); // 조끼 웨빙 (가로 띠 · 바느질) — 조끼 색 위에만
           Rr(12 - vh, sy, 2, 1, C.vL); Rr(12 + vh - 2, sy, 2, 1, C.vL);
           for (let k = 0; k < 3; k++) { const pxk = 12 - vh + 1 + k * Math.floor((2 * vh - 1) / 3); Rr(pxk, HIP - 5, 2, 3, C.vD); Rr(pxk, HIP - 5, 2, 1, C.vL); }
           if (sp.cross) { Rr(11, sy + 2, 2, 4, '#b02a2a'); Rr(10, sy + 3, 4, 2, '#b02a2a'); } else { Rr(12 - vh, sy + 2, 2, 2, C.patch); }
@@ -761,6 +810,7 @@
         // ── 뒷모습: 조끼 뒤판 + 장비 ──
         const vh = W - 1;
         if (!sp.novest) for (let Y = sy + 1; Y <= HIP - 2; Y++) for (let X = 12 - vh; X < 12 + vh; X++) P(X, Y, C.v);
+        if (!sp.novest) for (const wy of [sy + 2.5, sy + 4.5, sy + 6.5]) for (let X = 12 - vh + 0.5; X < 12 + vh - 0.5; X += 0.5) wb.push([X, wy + bob, (X * 2) % 3 === 0 ? C.vL : C.vD]);
         if (has('gun')) seg(12 - W, sy + 1, 12 + W - 1, HIP - 2, 1, '#121214');
         if (has('pack')) { Rr(12 - vh, sy + 1, 2 * vh, 8, C.bp); Rr(12 - vh, sy + 1, 2 * vh, 1, C.bpL); Rr(12 - vh + 1, sy + 4, 2 * vh - 2, 3, C.bpD); Rr(12 - vh - 1, sy, 2 * vh + 2, 2, '#5a5244'); }
         if (has('radiopack')) { Rr(12 - 3, sy + 1, 6, 8, '#2e343c'); Rr(12 - 2, sy + 2, 4, 2, '#4a525e'); P(12 + 1, sy + 3, '#60d070'); seg(12 + 2, sy + 1 + bob, 12 + 4, 0, 1, C.ant); }
@@ -861,8 +911,12 @@
       seg(sx0, sy0, ex, ey, 2, sp.coat ? C.coD : C.cD, sp.coat ? C.co : C.c); rect(x, Math.round(ex), Math.round(ey), 2, 2, C.gl);
       lantern(Math.round(ex) - 1, Math.round(ey) + 2, -fa * 2);
     }
-    outlinePass(body.c, '#0c0a0e');
-    const out = cv(24, 32); rect(out.x, 5, 29, 14, 2, 'rgba(0,0,0,0.38)'); rect(out.x, 7, 31, 10, 1, 'rgba(0,0,0,0.25)'); out.x.drawImage(body.c, 0, 0);
+    if (wb.length) { const im = x.getImageData(0, 0, 48, 64).data, vc = rgb(C.v); for (const [X, Y, col] of wb) { const j = ((Y * 2 | 0) * 48 + (X * 2 | 0)) * 4; if (im[j + 3] > 200 && im[j] === vc[0] && im[j + 1] === vc[1] && im[j + 2] === vc[2]) { x.fillStyle = col; x.fillRect(X, Y, 0.5, 0.5); } } }
+    hdHair(body.c, [C.hair, sp.pony || sp.head === 'bare' ? C.hair : null]);
+    hdShade(body.c, [C.lg, C.lgL, '#fff8d0', '#ffe890', C.gl, C.hair, C.sk, C.skD, '#1a1010', '#a8785a', '#a85a4a']); // 얼굴은 예전 그대로
+    for (const [X, Y, col] of fd) { x.fillStyle = col; x.fillRect(X, Y, 0.5, 0.5); }
+    hdRound(body.c); outlinePass(body.c, '#0c0a0e');
+    const out = cvh(24, 32); rect(out.x, 5, 29, 14, 2, 'rgba(0,0,0,0.38)'); rect(out.x, 7, 31, 10, 1, 'rgba(0,0,0,0.25)'); out.x.setTransform(1, 0, 0, 1, 0, 0); out.x.drawImage(body.c, 0, 0);
     return out.c;
   }
   const agentSet = (lit, key) => { const fr = Array.from({ length: WALK_N + 1 }, (_, i) => i), D = (d) => fr.map((f) => drawAgent(d, f, lit, key)), right = D(3), dr = D(4), ur = D(6); return [D(0), D(1), right.map(mirror), right, dr, dr.map(mirror), ur, ur.map(mirror)]; };
@@ -919,7 +973,7 @@
     }
     const stand = [], eyeStand = [];
     for (let f = 0; f < 4; f++) {
-      const W = 60, H = 92, { c, x } = cv(W, H), cx = 28, gy = 89, sw = f === 0 ? 1 : f === 1 ? -1 : 0, raise = f === 3, tw = f === 2;
+      const W = 60, H = 92, { c, x } = cvh(W, H), cx = 28, gy = 89, sw = f === 0 ? 1 : f === 1 ? -1 : 0, raise = f === 3, tw = f === 2;
       x.fillStyle = 'rgba(0,0,0,0.45)'; x.beginPath(); x.ellipse(cx + 2, gy + 1, 16, 2.5, 0, 0, Math.PI * 2); x.fill();
       // 다리: 무릎이 거꾸로 꺾인 다리 (짐승처럼) · 왼쪽이 더 짧아 몸이 기울어짐
       for (const side of [-1, 1]) {
@@ -955,13 +1009,13 @@
       for (let k = 0; k < 5; k++) { const t = k / 5; px(x, Math.round(cx + 1 + (hx - cx - 1) * t) + 1, Math.round(21 + (hy + 5 - 21) * t), P.m); }
       const eyes = []; head(x, hx, hy, tilt, f >= 2, eyes, false);
       skin(c, 600 + f * 7 + gen, [[cx - 2, 37, 3, 5], [cx + 3, 49, 2, 3], [cx - 4, 61, 2, 3], [cx + 5, 66, 1, 2]], [[cx + 3, 38, 2, 3], [cx - 3, 64, 1, 3], [cx - 1, 50, 1, 2]]);
-      outlinePass(c, '#050303'); glowPass(c, eye, 2);
+      hdRound(c); outlinePass(c, '#050303'); glowPass(c, eye, 4);
       stand.push(c); eyeStand.push(eyes);
     }
     // 쫓을 때: 다리 여섯 개로 높이 서서 달려옴 · 머리가 거꾸로 뒤집힌 채 목을 앞으로 뺌
     const crawl = [], eyeCrawl = [];
     for (let f = 0; f < 2; f++) {
-      const W = 82, H = 56, { c, x } = cv(W, H), gy = 53, ph = f * Math.PI;
+      const W = 82, H = 56, { c, x } = cvh(W, H), gy = 53, ph = f * Math.PI;
       x.fillStyle = 'rgba(0,0,0,0.45)'; x.beginPath(); x.ellipse(38, gy + 1, 29, 3, 0, 0, Math.PI * 2); x.fill();
       const leg = (ax, ay, kdx, fdx, dark, p) => { const step = Math.sin(p) * 5, lift = Math.max(0, Math.cos(p)) * 3, kx = ax + kdx + step * 0.4, ky = 4 + Math.sin(p) * 1.5, fx = ax + fdx + step;
         limb(x, ax, ay, kx, ky, 1.6, 1.1, dark); limb(x, kx, ky, fx, gy - lift, 1.1, 0.7, dark); joint(x, kx, ky, dark); for (let k = 0; k < 3; k++) px(x, fx + Math.sign(fdx || 1) * k, gy - lift + 1, dark ? P.dd : P.d); };
@@ -973,7 +1027,7 @@
       limb(x, 46, 21, 54, 12, 1.6, 1.2, false); limb(x, 54, 12, 62, 13, 1.2, 1.1, false);
       const eyes = []; head(x, 67, 17, -0.4, true, eyes, true); // 거꾸로 뒤집힌 머리: 입이 위, 눈이 아래
       skin(c, 700 + f * 7 + gen, [[36, 29, 3, 4], [48, 18, 2, 2]], [[30, 22, 2, 2], [42, 25, 2, 1]]);
-      outlinePass(c, '#050303'); glowPass(c, eye, 2);
+      hdRound(c); outlinePass(c, '#050303'); glowPass(c, eye, 4);
       crawl.push(c); eyeCrawl.push(eyes);
     }
     return { stand, crawl, eye, eyes: { stand: eyeStand, crawl: eyeCrawl } };
@@ -1269,4 +1323,22 @@
     rect(x, 0, 12, 2, 6, '#8a6a10'); rect(x, 26, 12, 2, 6, '#8a6a10'); rect(x, 4, 24, 5, 4, '#1a1a1a'); rect(x, 19, 24, 5, 4, '#1a1a1a');
     return c;
   })();
+
+  // ---- 맵 그림 두 배: 처음 그려질 때 두 배로 키우고 1px 명암을 더함 (충돌 판정 · 크기는 예전 그림 그대로) ----
+  const markW = (o, seen) => { if (!o || typeof o !== 'object' || seen.has(o)) return; seen.add(o); if (o instanceof HTMLCanvasElement) { if (!o.hd) o._w = 1; return; } for (const k in o) markW(o[k], seen); };
+  for (const k in S) if (!['player', 'playerDark', 'hud', 'icon', 'AGENT', 'crawler'].includes(k)) markW(S[k], new Set());
+  G.hdBudget = 0;
+  G.hdMark = (c) => { if (c && !c.hd) c._w = 1; return c; };
+  const makeHd = (img) => { const c = document.createElement('canvas'); c.width = img.width * 2; c.height = img.height * 2; const x = c.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(img, 0, 0, c.width, c.height); hdShade(c, []); img.hdc = c; return c; };
+  // 큰 그림(바닥 조각 · 지붕)은 쉬는 틈에 하나씩 만듦 → 걸을 때 끊기지 않게 (그동안은 예전 그림)
+  const bigQ = []; let bigBusy = false;
+  const idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 16));
+  function pump() { bigBusy = true; idle(() => { const img = bigQ.shift(); if (img && img.hdc === undefined) makeHd(img); if (bigQ.length) pump(); else bigBusy = false; }, { timeout: 250 }); }
+  G.hdOf = function (img) {
+    if (img.hdc !== undefined) return img.hdc;
+    if (img.width * img.height > 60000) { if (!img._q) { img._q = 1; bigQ.push(img); if (!bigBusy) pump(); } return null; }
+    if (G.hdBudget <= 0) return null; // 한 프레임에 너무 많이 만들지 않음
+    G.hdBudget -= img.width * img.height;
+    return makeHd(img);
+  };
 })();

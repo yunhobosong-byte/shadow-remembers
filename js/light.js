@@ -6,18 +6,19 @@
   'use strict';
   const L = G.light = { list: [] };
   let L_resize = null;
-  const SC = 2; // 빛 지도는 절반 해상도 → 계단이 더 굵게 보임
+  const SC = 1; // 빛 지도: 화면 해상도 그대로 (고해상도 그림에 맞춰 잔 계단)
   const lc = document.createElement('canvas'); lc.width = G.VW / SC; lc.height = G.VH / SC;
-  const lx = lc.getContext('2d'); lx.imageSmoothingEnabled = false;
+  const lx = lc.getContext('2d'); lx.imageSmoothingEnabled = true;
   // 화면 크기가 바뀌면 빛 지도도 맞춤
-  L_resize = () => { lc.width = Math.ceil(G.VW / SC); lc.height = Math.ceil(G.VH / SC); lx.imageSmoothingEnabled = false; };
+  L_resize = () => { lc.width = Math.ceil(G.VW / SC); lc.height = Math.ceil(G.VH / SC); lx.imageSmoothingEnabled = true; };
   // 빛 도장: 가운데가 밝고 바깥으로 5단계
   function stamp(col) {
-    const n = 48, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d');
+    const n = 128, c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d');
     const img = x.createImageData(n, n);
     for (let y = 0; y < n; y++) for (let X = 0; X < n; X++) {
       const d = Math.hypot(X - n / 2 + 0.5, y - n / 2 + 0.5) / (n / 2);
-      let a = G.clamp(1 - d, 0, 1); a = Math.ceil(a * 5) / 5; a = Math.pow(a, 0.8);
+      let a = G.clamp(1 - d, 0, 1); a = a * a * (3 - 2 * a); // 부드러운 감쇠
+      const bay = ((X & 1) * 2 + (y & 1) * 3) % 4 / 4 - 0.375; a = a <= 0 ? 0 : Math.max(0, Math.ceil(a * 12 + bay * 0.9) / 12); a = G.clamp(a, 0, 1); // 원 바깥(모서리)은 완전히 0 → 사각형 테두리 안 생김 a = Math.pow(a, 0.75); // 12단계 + 잔 디더
       const k = (y * n + X) * 4;
       img.data[k] = col[0]; img.data[k + 1] = col[1]; img.data[k + 2] = col[2]; img.data[k + 3] = a * 255;
     }
@@ -72,8 +73,8 @@
   // 어둠을 덮기 전: 색을 빼고 차갑게 + 흐르는 안개 — 단, 불빛 안은 예전처럼 따뜻하고 선명하게
   L.atmos = function (ctx, camX, camY, t, amt) {
     amt = amt === undefined ? 1 : amt; if (amt <= 0.01) return;
-    if (buf.width !== G.VW || buf.height !== G.VH) { buf.width = G.VW; buf.height = G.VH; }
-    bx.globalCompositeOperation = 'copy'; bx.globalAlpha = 1; bx.drawImage(ctx.canvas, 0, 0, G.VW, G.VH, 0, 0, G.VW, G.VH);
+    const SS = G.SS || 1; if (buf.width !== G.VW * SS || buf.height !== G.VH * SS) { buf.width = G.VW * SS; buf.height = G.VH * SS; }
+    bx.setTransform(1, 0, 0, 1, 0, 0); bx.globalCompositeOperation = 'copy'; bx.globalAlpha = 1; bx.drawImage(ctx.canvas, 0, 0); bx.setTransform(SS, 0, 0, SS, 0, 0); bx.imageSmoothingEnabled = false;
     bx.globalCompositeOperation = 'saturation'; bx.globalAlpha = 0.42 * amt; bx.fillStyle = 'hsl(0,0%,50%)'; bx.fillRect(0, 0, G.VW, G.VH); // 채도 절반
     bx.globalCompositeOperation = 'multiply'; bx.globalAlpha = 1; bx.fillStyle = `rgb(${Math.round(255 - 79 * amt)},${Math.round(255 - 65 * amt)},${Math.round(255 - 71 * amt)})`; bx.fillRect(0, 0, G.VW, G.VH); // 흐리고 푸르스름하게
     bx.globalCompositeOperation = 'source-over';
@@ -90,7 +91,7 @@
       bx.globalAlpha = Math.min(1, (s.k || 1) * 1.05); bx.drawImage(SOFT, X - r, Y - r, r * 2, r * 2);
     }
     bx.globalCompositeOperation = 'source-over'; bx.globalAlpha = 1;
-    ctx.drawImage(buf, 0, 0);
+    ctx.drawImage(buf, 0, 0, G.VW, G.VH);
   };
   // 맨 마지막: 가장자리 어둠 + 필름 잡티 + 아주 가끔 화면이 깜빡
   L.post = function (ctx, t) {
@@ -119,8 +120,9 @@
       lx.drawImage(cut, Math.round(X - r), Math.round(Y - r), Math.round(r * 2), Math.round(r * 2));
     }
     lx.globalAlpha = 1;
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = true;
     ctx.drawImage(lc, 0, 0, G.VW, G.VH);
+    ctx.imageSmoothingEnabled = false;
     // 빛 색 (따뜻한 주황 · 자외선 보라)
     ctx.globalCompositeOperation = 'lighter';
     for (const s of L.list) {

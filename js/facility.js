@@ -22,6 +22,7 @@
   const KIDPAL = { c: '#a8b8c8', cL: '#c0ccd8', cD: '#8898a8', cDD: '#687888', sc: '#a8b8c8', scL: '#c0ccd8', scD: '#8898a8', pa: '#a8b8c8', paD: '#8898a8', bp: '#a8b8c8', bpL: '#c0ccd8', bpD: '#8898a8', roll: '#a8b8c8', rollD: '#8898a8' }; // 환자복
   const sets = {};
   const sprOf = (key, lit) => { const k = key + (lit ? 1 : 0); return sets[k] || (sets[k] = key === 'kid' ? G.spr.playerSet(lit, KIDPAL) : G.spr.agentSet(lit, AG[key] || 'cleaner')); };
+  FAC.cold = () => !!(R || (F && F.cfg && F.cfg.t >= 240)); // 구조 장면 · 바깥 밤(고속도로 · 휴게소 · 요금소)에서만 입김
   FAC.playerSprite = (lit) => (FAC.rescue ? (lit ? G.spr.player : G.spr.playerDark) : sprOf('me', lit)); // 구조 장면의 나는 지금 차림 그대로
 
   // ---------------- 상태 ----------------
@@ -39,18 +40,19 @@
   function nextLine() {
     const l = dlg.q.shift(), el = $('mdlg');
     if (!l) { dlg.cur = null; el.classList.add('hidden'); dlg.lock = false; const d = dlg.done; dlg.done = null; if (d) d(); return; }
-    dlg.cur = l; el.classList.remove('hidden'); el.querySelector('.nx').textContent = '▼ Space · 클릭';
+    dlg.cur = l; dlg.at = performance.now(); el.classList.remove('hidden'); el.querySelector('.nx').textContent = '▼ Space · 클릭';
     const who = l[0];
     el.querySelector('.who').textContent = NAME[who] || ''; el.querySelector('.who').style.color = COL[who] || '#aaa';
     el.querySelector('.tx').textContent = l[1];
     el.className = who === 'sys' ? 'sys' : ''; el.style.left = el.style.top = '';
     game.bubbleSrc = who === 'me' ? game.p : (npcs.find((n) => n.key === who && !n.hidden) || null);
-    if (VOICE[who] && G.audio.murmur) G.audio.murmur(VOICE[who], l[1].length); else if (who !== 'sys' && who !== 'me') G.audio.play('talk', 0, 0);
+    if (who !== 'sys' && who !== 'me') G.audio.play('talk', 0, 0);
     if (who === 'spk' || who === 'radio' || who === 'hq') G.audio.play('static', 0, 0);
     if (l[2]) l[2]();
   }
   function sayMore(lines) { if (dlg.cur) dlg.q.push(...lines); else say(lines, null, true); }
   FAC.locked = () => dlg.lock || S && S.busy;
+  FAC.talking = () => !!(dlg.cur || dlg.lock || FAC.modal); // 대화 · 선택창이 떠 있는 동안: 그것도 경비도 잡지 못함
   // 고르기: 말풍선 대신 가운데 창
   function choose(title, opts) {
     dlg.lock = true; FAC.modal = true;
@@ -105,7 +107,8 @@
   let B = null; // 짓는 중인 층
   const GX = (lx) => B.ox + lx, GY = (ly) => B.oy + ly;
   function clearTile(X, Y) { W.so(W.idx(X, Y), 0); W.data.delete(W.idx(X, Y)); }
-  function carve(x, y, w, h, gr) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const X = GX(i), Y = GY(j); W.setG(X, Y, gr == null ? W.GR.tile : gr); clearTile(X, Y); } }
+  const ROOMS = []; // 작은 방들 (세계 칸 좌표): 여기 있으면 잡히지 않음
+  function carve(x, y, w, h, gr) { if (Math.min(w, h) >= 4 && w * h <= 80 && (gr == null || w * h <= 25)) ROOMS.push({ x0: GX(x), y0: GY(y), x1: GX(x + w), y1: GY(y + h) }); for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const X = GX(i), Y = GY(j); W.setG(X, Y, gr == null ? W.GR.tile : gr); clearTile(X, Y); } }
   function put(x, y, id, data) { const X = GX(x), Y = GY(y); W.so(W.idx(X, Y), id); if (data) W.data.set(W.idx(X, Y), data); }
   function door(x, y, card, extra) { carve(x, y, 1, 1, W.GR.conc); put(x, y, 53, Object.assign({ open: false, card }, extra || {})); B.doors.push({ x: GX(x), y: GY(y) }); }
   function glass(x, y, w, h) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) put(i, j, 52); }
@@ -131,15 +134,23 @@
   function fillArea(f) { const M = 30; for (let Y = f.oy - M; Y < f.oy + f.h + M; Y++) for (let X = f.ox - M; X < f.ox + f.w + M; X++) { W.setG(X, Y, W.GR.void); W.so(W.idx(X, Y), 63); W.data.delete(W.idx(X, Y)); } }
 
   function buildAll() {
-    W.generate(SEED, true); W.ruins = []; W.homeRuin = null; props = [];
+    ROOMS.length = 0; W.generate(SEED, true); W.ruins = []; W.homeRuin = null; props = [];
+    W.forceTemperate = (x, y) => x > HOME + 260 && x < HOME + 1560 && y > HOME - 80 && y < HOME + 60;
     const y0 = HOME - 20;
     buildB4(Floor('B4', HOME + 300, y0, 70, 30, 'B4 개체 수용동'));
     buildB3(Floor('B3', HOME + 440, y0, 72, 32, 'B3 실험동'));
     buildB2(Floor('B2', HOME + 580, y0, 72, 32, 'B2 관측 · 기록동'));
     buildB1(Floor('B1', HOME + 720, y0, 70, 38, 'B1 청소부 격납고'));
     buildSurf(Floor('S', HOME + 860, y0, 64, 34, '지상'));
+    buildH1(Floor('H1', HOME + 1000, y0, 150, 26, '고속도로 무월 나들목 · 하행선'));
+    buildH2(Floor('H2', HOME + 1220, y0, 80, 44, '휴게소 청하 휴게소 (하행)'));
+    buildH3(Floor('H3', HOME + 1340, y0, 72, 30, '요금소 청하 요금소 · 관리청 검문소'));
+    buildH4(Floor('H4', HOME + 1460, y0, 64, 40, '청하시 시내'));
     W.chunks.clear();
   }
+  FAC.urgent = () => !!(timerObj && FAC._hold) || npcs.some((g) => g.role && !g.hidden && (g.sus > 0.35 || (g.st === 'inv' && Math.hypot(g.x - game.p.x, g.y - game.p.y) < 8 * TS))) || cams.some((c) => c.sus > 0.3); // 들키는 중 · 버티는 중
+  FAC.roomOf = (p) => { if (!p) return -1; const tx = Math.floor(p.x / TS), ty = Math.floor(p.y / TS); return ROOMS.findIndex((r) => tx >= r.x0 && tx < r.x1 && ty >= r.y0 && ty < r.y1); };
+  FAC.inRoom = (p) => FAC.roomOf(p) >= 0;
 
   // ---------------- B4 개체 수용동 ----------------
   function buildB4(f) {
@@ -310,11 +321,103 @@
     f.start = f.T(28, 4); pt('lobby', 28, 12); pt('street', 28, 21); pt('pole', 33, 21); pt('bench', 44, 30);
   }
 
+
+  // =====================================================================
+  // 제5장 — 남쪽으로 (고속도로 → 휴게소 → 요금소 → 청하시)
+  // 「그것」이 걸어 내려간 길. 사람은 거의 사라졌고, 가끔 관리청 사람들만 지나다닌다.
+  // =====================================================================
+  function srng(seed) { let v = seed >>> 0; return () => ((v = (v * 1664525 + 1013904223) >>> 0) / 4294967296); }
+  function woods(x0, y0, w, h, dens, seed) { const R = srng(seed); for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) { const r = R(); if (r < dens) put(x, y, 1); else if (r < dens + 0.07) put(x, y, 3); } }
+  function car(x, y) { put(x, y, 68); put(x + 1, y, 61); }
+  function box(x, y, w, h, gaps) { // 건물: 둘레는 콘크리트 벽, 안은 타일 (gaps: 문 자리)
+    for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const edge = i === x || j === y || i === x + w - 1 || j === y + h - 1; W.setG(GX(i), GY(j), W.GR.tile); clearTile(GX(i), GY(j)); if (edge && !(gaps || []).some((g) => g[0] === i && g[1] === j)) put(i, j, 51); }
+  }
+  function buildH1(f) {
+    B = f; fillArea(f); const GR = W.GR;
+    carve(0, 0, 150, 26, GR.grass);
+    carve(0, 7, 150, 5, GR.asph); carve(0, 12, 150, 1, GR.conc); carve(0, 13, 150, 5, GR.asph); // 하행 · 중앙분리대 · 상행
+    walls();
+    woods(0, 0, 150, 5, 0.22, 11); woods(0, 20, 150, 6, 0.24, 12);
+    for (let x = 0; x < 150; x++) if (x % 24 >= 4) put(x, 12, 61); // 중앙분리대 (군데군데 끊김)
+    for (const [x, y] of [[9, 9], [16, 14], [22, 8], [31, 16], [38, 10], [47, 14], [55, 8], [63, 15], [71, 10], [79, 16], [88, 9], [96, 14], [104, 8], [113, 16], [121, 10], [129, 14], [137, 9], [143, 15]]) car(x, y);
+    for (let x = 44; x < 146; x += 3) prop('ash', x, 10 + ((x * 7) % 3), 20, 14); // 하행선을 따라 남쪽으로 이어진 검은 재
+    f.start = f.T(3, 15); pt('radioCar', 22, 9); pt('ash', 48, 10); pt('van', 74, 12); pt('sign', 146, 11);
+    f.always.push({ x: f.wx(146), y: f.wy(9), r: 3 * TS, col: [230, 220, 170], k: 0.6 });
+    guardDef('cleaner', [[140, 10], [110, 10], [80, 10], [50, 10], [80, 10], [110, 10]], { id: 'h1a', range: 6 });
+    guardDef('cleaner', [[142, 15], [112, 15], [82, 15], [112, 15]], { id: 'h1b', range: 6 });
+    f.vans = [{ y: f.wy(9), x0: f.wx(-8), x1: f.wx(158), spd: 95, gap: 45 }];
+    f.cfg = { t: 250, power: 'none', dark: 0.62, amb: 0.3 };
+  }
+  function buildH2(f) {
+    B = f; fillArea(f); const GR = W.GR;
+    carve(0, 0, 80, 44, GR.grass);
+    carve(4, 17, 72, 12, GR.asph); carve(0, 30, 80, 5, GR.asph); carve(30, 28, 20, 2, GR.asph); // 주차장 · 본선 · 진입로
+    walls();
+    box(18, 3, 44, 14, [[39, 16], [40, 16], [18, 9]]);                // 휴게소 건물
+    for (let j = 4; j < 16; j++) put(44, j, 51); put(44, 9, 0); put(44, 10, 0); // 안쪽 벽: 푸드코트 | 편의점
+    box(64, 5, 8, 8, [[64, 9]]);                                      // 화장실
+    woods(0, 0, 80, 3, 0.3, 21); woods(0, 36, 80, 8, 0.3, 22); woods(0, 3, 16, 14, 0.18, 23); woods(73, 14, 7, 16, 0.2, 24);
+    for (const [x, y] of [[22, 6], [26, 6], [30, 6], [34, 6], [22, 11], [26, 11], [30, 11], [34, 11]]) put(x, y, 59); // 푸드코트 탁자
+    for (const x of [48, 52, 56]) for (let j = 6; j < 13; j++) put(x, j, 58); // 편의점 진열대
+    put(60, 5, 66); put(60, 14, 66); put(67, 7, 66); put(69, 7, 66); put(20, 14, 66);
+    for (const [x, y] of [[8, 19], [14, 19], [20, 19], [26, 19], [52, 19], [58, 19], [64, 19], [70, 19], [8, 25], [20, 25], [32, 25], [46, 25], [58, 25], [70, 25], [12, 31], [40, 33], [62, 31]]) car(x, y);
+    // 관리청 임시 지휘소 (주차장 동쪽 끝)
+    for (const [x, y] of [[66, 22], [67, 22], [68, 22], [66, 23]]) put(x, y, 65); put(69, 23, 59); prop('radio', 69, 23, 7, 16); prop('car2', 62, 26, 38, 38); for (let i = 0; i < 4; i++) put(60 + i, 26, 61);
+    term(69, 22, 'spread'); term(40, 6, 'restInfo');
+    search(50, 7, { battery: 1 }, 'E 진열대를 뒤진다'); search(54, 11, { sedative: 1 }, 'E 진열대를 뒤진다'); search(58, 8, { battery: 1, tape: 1 }, 'E 진열대를 뒤진다'); search(24, 14, { sedative: 1 }, 'E 주방을 뒤진다'); search(66, 23, { flash: 1 }, 'E 관리청 상자를 연다');
+    for (const [x, y] of [[10, 22], [24, 22], [38, 22], [52, 22], [66, 20], [30, 9], [52, 9], [40, 14], [68, 9]]) lamp(x, y);
+    for (const [x, y] of [[40, 15], [68, 8], [66, 24]]) elamp(x, y);
+    guardDef('cleaner', [[10, 21], [36, 21], [60, 21], [36, 27]], { id: 'h2a' });
+    guardDef('cleaner', [[66, 25]], { baseA: Math.PI, sweep: 1.3, id: 'h2b' });
+    f.start = f.T(2, 32); f.safe = f.T(67, 24); f.nest = f.T(8, 40); pt('court', 30, 9); pt('tent', 68, 24); pt('exit', 78, 32);
+    f.wander = [[10, 20], [30, 20], [50, 20], [70, 22], [20, 26], [44, 26], [60, 32], [30, 9], [52, 10]];
+    f.cfg = { t: 330, power: 'on', dark: 0.9, amb: 0.03 };
+  }
+  function buildH3(f) {
+    B = f; fillArea(f); const GR = W.GR;
+    carve(0, 0, 72, 30, GR.grass); carve(0, 7, 72, 16, GR.asph); carve(0, 24, 72, 2, GR.dirt); // 도로 · 남쪽 배수로
+    walls();
+    woods(0, 0, 72, 5, 0.28, 31); woods(0, 27, 72, 3, 0.3, 32);
+    for (let j = 7; j < 23; j += 4) { for (let i = 0; i < 3; i++) put(38 + i, j, 51); put(39, j + 1, 52); } // 요금소 부스 섬 (사이로 차로)
+    for (let j = 7; j < 23; j++) if (j % 4 === 2) put(30, j, 65); // 바리케이드 (칸마다 하나)
+    for (const [x, y] of [[24, 9], [24, 19]]) { prop('car2', x + 2, y + 1, 38, 38); for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) put(x + i, y + j, 61); }
+    for (const [x, y] of [[8, 10], [12, 17], [16, 13], [50, 11], [56, 18], [62, 9]]) car(x, y);
+    put(20, 6, 65); put(21, 6, 65); put(34, 23, 65); search(20, 6, { battery: 1 }, 'E 보급 상자를 뒤진다'); search(34, 23, { sedative: 1 }, 'E 보급 상자를 뒤진다');
+    term(41, 8, 'toll');
+    vent(6, 24, 64, 24);                                              // 도로 밑 배수관
+    for (const [x, y] of [[28, 8], [28, 21], [34, 14], [44, 10], [44, 19]]) lamp(x, y);
+    cam(37, 10, Math.PI, 0.9, 7); cam(37, 19, Math.PI, 0.9, 7);
+    guardDef('cleaner', [[27, 12], [27, 17]], { id: 'h3a' });
+    guardDef('cleaner', [[33, 8], [33, 21]], { id: 'h3b' });
+    guardDef('cleaner', [[18, 15]], { baseA: Math.PI, sweep: 1.5, id: 'h3c' });
+    f.start = f.T(2, 15); f.safe = f.T(20, 7); pt('booth', 41, 9); pt('exit', 70, 15);
+    f.cfg = { t: 350, power: 'on', hold: true, dark: 0.88, amb: 0.04 };
+  }
+  function buildH4(f) {
+    B = f; fillArea(f); const GR = W.GR;
+    carve(0, 0, 64, 40, GR.conc);
+    carve(0, 16, 64, 6, GR.asph); carve(28, 0, 6, 40, GR.asph);        // 큰길 두 개가 만나는 사거리
+    walls();
+    for (const [x, y, w, h, g] of [[2, 2, 22, 11, [[12, 12]]], [38, 2, 24, 11, [[44, 12], [50, 12]]], [2, 26, 22, 12, [[14, 26]]], [38, 26, 24, 12, [[46, 26]]]]) box(x, y, w, h, g);
+    for (const [x, y] of [[4, 17], [12, 20], [40, 18], [52, 20], [29, 6], [31, 30], [58, 17]]) car(x, y);
+    for (const [x, y] of [[26, 14], [36, 23], [26, 24]]) put(x, y, 69);
+    put(44, 24, 70); put(45, 24, 61); put(20, 24, 70); put(21, 24, 61);
+    put(6, 5, 59); put(10, 5, 59); put(48, 5, 58); put(52, 5, 58); put(56, 5, 58); put(44, 30, 59);
+    f.start = f.T(31, 38); pt('cross', 31, 19); pt('shop', 50, 11); pt('apt', 14, 25); pt('bench', 44, 25); pt('pole', 36, 23);
+    f.cfg = { t: 120, power: 'none', dark: 0.22, amb: 0.55 };
+  }
+
   // =====================================================================
   // 시작 · 층 이동 · 체크포인트
   // =====================================================================
-  const facKey = () => 'shadow-remembers-fac' + (game.slot || 0);
+  const facKey = () => 'shadow-remembers-fac' + (G.game.slot || 0); // 페이지를 새로 연 직후(begin 전)에도 찾을 수 있게
   function freshState() { return { floor: 'B4', flags: {}, sec: 0, shadow: 0.30, inv: {}, cards: {}, kid: false, kidLeft: false, lan: 70, sed: 80, busy: false }; }
+  FAC.autosave = function (force) { // 지금 자리 · 손전등 · 진정제까지 저장
+    if (!G.game.fac || !S || !F || R || S.busy || dlg.lock) return false;
+    const p = game.p, m = game.monster;
+    if (!force && (dlg.cur || (m.alive && m.mode === 'chase') || npcs.some((g) => g.role && !g.hidden && g.sus > 0.2) || (!p.hidden && !game.api.freeAt(p.x, p.y)))) return false;
+    const at = p.hidden && p.hideFrom ? p.hideFrom : p; S.ck = { floor: F.id, x: at.x, y: at.y }; S.lan = p.lan.fuel; S.sed = p.food; saveCk(); return true;
+  };
   FAC.hasCheckpoint = () => { try { return !!localStorage.getItem(facKey()); } catch (e) { return false; } };
   function saveCk() { try { const c = Object.assign({}, S, { busy: false }); localStorage.setItem(facKey(), JSON.stringify(c)); } catch (e) { /* 무시 */ } }
   FAC.clearCk = () => { try { localStorage.removeItem(facKey()); } catch (e) { /* 무시 */ } };
@@ -324,22 +427,23 @@
     opt = opt || {};
     game = G.game; W = G.world; MN = G.monster; api = game.api;
     pics(); css();
-    game.fac = true; game.story.facPending = true;
+    game.fac = true; game.story.facPending = true; if (game.facMark) game.facMark(); // 격리동에 들어왔다는 것을 본 저장에도 남김 (껐다 켜면 여기로)
     if (opt.rescue) { FAC.rescue = true; S = freshState(); return rescue(); }
     let ck = null; if (opt.resume) { try { ck = JSON.parse(localStorage.getItem(facKey())); } catch (e) { ck = null; } }
     S = ck ? Object.assign(freshState(), ck, { busy: false }) : freshState();
-    if (opt.floor) { S.floor = opt.floor; if (opt.floor !== 'B4') { S.cards.white = true; S.flags.gotTorch = true; S.inv = { battery: 2, flash: 1, recorder: 1, sedative: 1 }; } if (['B2', 'B1', 'S'].includes(opt.floor)) { S.cards.blue = true; S.kid = true; S.flags.kidFreed = true; } if (['B1', 'S'].includes(opt.floor)) { S.cards.red = true; S.inv.uvlight = 1; S.flags.medic = true; } }
+    if (opt.floor) { S.floor = opt.floor; if (opt.floor !== 'B4') { S.cards.white = true; S.flags.gotTorch = true; S.inv = { battery: 2, flash: 1, recorder: 1, sedative: 1 }; } if (['B2', 'B1', 'S'].includes(opt.floor)) { S.cards.blue = true; S.kid = true; S.flags.kidFreed = true; } if (['B1', 'S', 'H1', 'H2', 'H3', 'H4'].includes(opt.floor)) { S.cards.red = true; S.inv.uvlight = 1; S.flags.medic = true; } if (opt.floor[0] === 'H') { S.cards.blue = true; S.kid = true; S.flags.kidFreed = true; S.cards.white = true; S.flags.gotTorch = true; } }
     FAC.rescue = false;
     buildAll(); enterFloor(S.floor, opt.resume ? 'resume' : 'start');
   };
   function freshPlayer(pos) {
-    game.p = { x: pos.x, y: pos.y, dir: 0, f: 0, hp: 100, food: S.sed, sanity: 100, sta: 100, lan: { on: !!S.flags.gotTorch, fuel: S.lan }, hidden: false, noise: 0, inv: {}, bed: { x: 0, y: 0 } };
+    if (!S.winv) S.winv = game.p && game.p.inv && !game.p._fac ? game.p.inv : {}; // 바깥에서 들고 온 가방은 그대로 (잡혀도 안 없어짐)
+    game.p = { x: pos.x, y: pos.y, dir: 0, f: 0, hp: 100, food: S.sed, sanity: 100, sta: 100, lan: { on: !!S.flags.gotTorch, fuel: S.lan }, hidden: false, noise: 0, inv: S.winv, bed: { x: 0, y: 0 }, _fac: true };
   }
   function enterFloor(id, how) {
     F = FL[id]; S.floor = id; setObj(null); dlg.q = []; dlg.done = null; if (dlg.cur) nextLine(); S.cameDown = how === 'down';
-    const pos = how === 'down' ? F.stairsIn || F.start : F.start;
+    const pos = how === 'down' ? F.stairsIn || F.start : how === 'resume' && S.ck && S.ck.floor === id ? S.ck : F.start; // 이어하기: 마지막으로 저장한 자리
     freshPlayer(pos);
-    game.monster = MN.fresh(4); Object.assign(game.monster.stats, { speed: 80, stalk: 52, hear: 250, see: 140, tol: 0.42, smart: 3 }); game.monster.alive = false; MN.crawlers.length = 0;
+    game.monster = MN.fresh(4); Object.assign(game.monster.stats, { speed: 70, stalk: 46, hear: 180, see: 105, tol: 0.5, smart: 3 }); game.monster.alive = false; MN.crawlers.length = 0;
     game.traces = []; game.flares = []; game.lure = null; game.popups = []; game.danger = 0; game.puffs = [];
     npcs = []; targets = []; cams = []; timerObj = null;
     items = (F.items || []).filter((it) => !S.flags['got_' + F.id + '_' + it.x + '_' + (it.y - 4)]).map((it) => Object.assign({}, it));
@@ -350,10 +454,12 @@
     genericTargets();
     game.t = 300; P.st = F.id === 'S' ? 'none' : F.id === 'B1' || S.flags.cageBroken ? 'dead' : 'on'; P.t = 0;
     if (F.id === 'S') { game.t = 120; game.p.lan.on = false; }
+    P.hold = false; vans = (F.vans || []).map((v) => Object.assign({ x: v.x0, dir: 1, t: -8, sus: 0 }, v));
+    if (F.cfg) { game.t = F.cfg.t; P.st = F.cfg.power; P.hold = !!F.cfg.hold; if (F.cfg.dark < 0.5) game.p.lan.on = false; }
     api.start(true); hudFac(true);
     if (how !== 'resume' || true) saveCk();
     api.banner(F.name.split(' ')[0], F.name.split(' ').slice(1).join(' '));
-    const fn = { B4: b4, B3: b3, B2: b2, B1: b1, S: surface }[id];
+    const fn = { B4: b4, B3: b3, B2: b2, B1: b1, S: surface, H1: h1, H2: h2, H3: h3, H4: h4 }[id];
     const tok = FAC._tok = (FAC._tok || 0) + 1;
     setTimeout(() => { if (FAC._tok === tok && game.fac && F && F.id === id) fn(how); }, 900);
   }
@@ -468,14 +574,14 @@
     unlock: { fn: () => unlockM07() },
     lift: { title: '화물 승강기 통제', text: '화물 승강기 — 지상 직통.\n전원: 통제실 수동 투입 필요.\n출입: 검은 카드 (청소부 반장 전용).' },
     // B2 기록 보관소
-    roster: { title: '특수조사대 명단 — 무월리 건', text: '대장 한서진 — 귀환 · 사직 · 감시 대상\n의무관 서도현 — 귀환 · 기록 봉인 · 연구직 전환\n측량사 미나 — 소실\n정비사 강 — 소실\n통신 도윤 — 소실\n기록 (막내) — 관측 개체 전환 (M-06)' },
+    roster: { title: '특수조사대 명단 — 무월리 건', text: '대장 한서진 — 귀환 · 사직 · 감시 대상\n의무관 서도현 — 귀환 · 기록 봉인 · 연구직 전환\n측량사 미나 — 소실\n정비사 강 — 소실\n통신 도윤 — 소실\n기록 윤시우 (막내) — 관측 개체 전환 (M-06)' },
     mine94: { title: '1994년 무월 광업소 사고 (관리청 사본)', text: '구조대 보고: 7번 막장 붕락. 매몰자 여섯 명.\n구조 첫날 밤, 매몰자 여섯이 벽 너머에서 차례로 대답함.\n굴착 결과: 아무도 없음.\n\n같은 해 제3지대로 분류. 무월리 관측 시작.', then: () => say([['me', '…30년. 관리청은 30년 전부터 알고 있었다.']], null, true) },
     kidrec: { title: '주민 회수 기록', text: '생존 아동 1명 회수. 개체 번호 M-07.\n어머니의 목소리에 대한 기억이 남아 있음.\n표본 가치 높음. 기억 유지 상태로 관측할 것.', then: () => { if (S.kid) say([['kid', '…저 여기 있어요? 저 종이에?'], ['me', '응. 근데 이제 저기 없어. 여기 있지.']], null, true); } },
     sealed: { title: '봉인된 보고서', text: '조사대 귀환자 두 명의 진술:\n「막내가 스스로 기억을 지움. 의무관이 약을 투여.」\n\n한서진, 생존자 즉시 구조를 요구. 기각.\n같은 날 사직서 제출.' },
     watch: { title: '감시 보고 — 전 조사대장 한서진', text: '봉쇄선 외곽(검문소 반경 2km)에서 반복 목격.\n관측 영상 회선 무단 접속 흔적 3회.\n발견 시 구금.', then: () => { S.flags.watchRead = 1; say([['me', '…대장님이 밖에서 나를 보고 있었다.']], null, true); } },
     complaint: { title: '민원 대응 기록', text: '검문소 앞 가족 농성 17일째. 촛불 약 40개.\n대응: 언론 보도 차단. 가족별 개별 보상 합의 진행.\n외부 발표 유지 — 「지반 침하 · 유독가스 유출. 주민 전원 격리 치료 중.」' },
     letters: { title: '반송된 편지 묶음', text: '격리 치료 중인 줄 알고 가족들이 보낸 편지. 뜯기지도 않았다.\n\n「○○야, 이모가 데리러 갈게. 밥 잘 먹고 있어.」', then: () => { if (S.kid) say([['kid', '…이모 글씨예요.'], ['me', '……'], ['kid', '이모가 나 데리러 온대요.']], null, true); } },
-    death: { title: '사망 통지서 사본', text: '수신: 조사대 기록 담당(막내) 가족\n「훈련 중 사고 사망. 유해 수습 불가.」\n수령인 서명: 어머니.', then: () => say([['me', '…밖에 나가도, 나는 이미 죽은 사람이다.']], null, true) },
+    death: { title: '사망 통지서 사본', text: '수신: 조사대 기록 담당 윤시우 가족\n「훈련 중 사고 사망. 유해 수습 불가.」\n수령인 서명: 어머니.', then: () => say([['me', '…밖에 나가도, 나는 이미 죽은 사람이다.']], null, true) },
     // 영상
     clip1: { fn: () => clip('관측 27일째 · 개체가 「그것」에게 접촉됨 · 생존', ['화면 속 내가 어둠 속에서 쓰러졌다가 일어난다.', '일어난 뒤, 그림자가 한 박자 늦게 따라 일어난다.'], 'clip1') },
     clip2: { fn: () => clip('관측 12일째 · 야간', ['모닥불 앞에 앉은 내가 수첩에 뭔가를 적는다.', '화면 구석에 자막: 「개체, 기록 행동 반복. 기억 회복 징후 없음.」'], 'clip2') },
@@ -488,6 +594,9 @@
     cUnpaid: { title: '서류함 — 미합의', text: '얇다. 세 가족.\n각 장에 도장: 「기억 처리 후 귀가」.\n처리 약품명 칸: 의무관이 마지막 새벽에 내게 주었던, 그 약.\n\n맨 뒤 한 장은 아직 도장이 없다. 「처리 예정」.', then: () => { if (S.kid) sayMore([['sys', '아이가 맨 뒤 한 장을 빼 든다. 이모 이름이다.'], ['kid', '…이모 잊어버려요? 나를?'], ['me', '안 그렇게 할 거야. 우리가 먼저 나가서.']]); cleanRead('cUnpaid'); } },
     cReporters: { title: '기자 명단', text: '취재를 시도한 기자 일곱 명.\n넷 옆에 「기사 철회」. 하나 옆에 「전보 처리」.\n둘 옆은 빈칸.', then: () => cleanRead('cReporters') },
     cBoard: { title: '화이트보드 — 무월리 건 정리 진행률', text: '주민 42/42\n가족 39/42\n언론 5/7\n조사대 4/6\n\n맨 아래, 새로 쓴 글씨:\n「M-06 · M-07 — 격납 실패 시 정리」', then: () => { ach('c4board'); cleanRead('cBoard'); } },
+    restInfo: { title: '휴게소 안내소 — 관리청 공지', text: '관리청 임시 통제 안내\n본 휴게소는 가스 누출 대응을 위해 임시 폐쇄합니다.\n차량 · 소지품은 그대로 두고 안내 요원을 따라 대피하십시오.\n\n(안내 요원은 없다. 대피 버스 정류장 표지판만 있다.)' },
+    spread: { title: '관리청 현장 지휘소 — 확산 기록', text: '현상 전선 이동 기록 (하행선)\n무월리 → 무월 나들목: 2일\n무월 나들목 → 청하 휴게소: 3일\n이동 속도 시속 약 4km. 사람이 걷는 속도와 같음.\n지나간 구간 인원 소실 약 97%. 차량 · 소지품 그대로.\n\n청하시 도달 예상: 오늘 새벽.\n조치: 청하 요금소 봉쇄. 상행(밖으로 나가는) 차량 전부 회차.\n외부 발표: 「가스 누출 · 광역 대피 완료」\n\n추가: 격리동 탈출 개체 M-06이 같은 경로로 이동 중.', then: () => { ach('c5spread'); h2Obj(); say([['me', '…그것은 나보다 먼저, 같은 길을 걸어 내려갔다.'], ['me', '그리고 관리청은 사람들이 빠져나가지 못하게 길을 막았다.']].concat(S.kid ? [['kid', '이모…']] : []), () => { h2Obj(); saveCk(); }, true); } },
+    toll: { title: '요금소 통과 기록', text: '최근 3일\n하행(청하시 방향) 통과 차량: 0대\n상행(청하시 → 밖) 차량: 412대 — 전부 검문소에서 회차 조치\n\n메모: 「외부로 나간 인원 없음. 정리 범위 유지.」', then: () => { S.flags.read_toll = 1; ach('c5toll'); say([['me', '…사백 열두 대. 전부 돌려보냈다. 그것이 오는 쪽으로.']], null, true); } },
     cUrns: { title: '유골함 선반', text: '똑같은 흰 유골함 마흔여덟 개.\n하나만 뚜껑에 이름표가 아직 안 붙어 있다.\n옆 서류에 내 이름.', then: () => cleanRead('cUrns') }
   };
   function hieut() {
@@ -835,7 +944,8 @@
       ['sys', '그때, 격납고 천장에서 무언가 떨어진다.', () => { game.jolt = 1.2; G.audio.play('bang2'); for (const q of cl) q.stunT = 6; }],
       ['sys', '하얀 빛. 청소부들이 눈을 가린다. 환기구 철망이 걷어차이고, 누군가 내려온다.', () => { const h = F.pts.hanDrop, han = npc('han', h.x, h.y); han.look = game.p; G.audio.play('thud'); }],
       ['sys', '관리청 외투가 아니다. 낡은 야전 외투, 등에 조사대 가방, 손에 등불.'],
-      ['han', '…늦었다. 미안하다, 막내야.'],
+      ['han', '…늦었다. 미안하다, 시우야.'],
+      ['sys', '막내가 아니라, 이름으로. 그 사람이 내 이름을 부른 건 처음이었다.'],
       ['chief', '한서진. 사직한 사람이 여긴 어떻게 들어왔지.'],
       ['han', '너희가 지은 건물이다. 너희가 모르는 구멍이 있을 리 없다고 생각하나.'],
       ['me', '숲에서, 그 불빛. 대장님이었죠.'],
@@ -891,25 +1001,74 @@
     say(L, () => {
       setObj('지상', [{ t: '밖으로 나왔다', done: true }, { t: '확성기 전봇대의 전단 (선택)' }, { t: '벤치에 앉는다' }]);
       target({ x: F.pts.pole.x, y: F.pts.pole.y + 6, r: 20, marker: false, prompt: 'E 전단을 본다', act: (tg) => { untarget(tg); const L2 = [['sys', '빛바랜 전단. 「무월리 주민 가족 모임 — 우리 가족은 가스로 죽지 않았습니다」.'], ['sys', '그 위에 관리청 출입 통제 딱지가 덧붙어 있다.']]; if (S.kid) L2.push(['sys', '아이가 전단 아래 작은 글씨를 손가락으로 짚는다. 연락처. 이모 이름.'], ['kid', '…이모가 찾고 있었어요.']); say(L2, () => ach('c4flyer'), true); } });
-      target({ x: F.pts.bench.x, y: F.pts.bench.y - 4, r: 22, prompt: 'E 벤치에 앉는다', act: (tg) => { untarget(tg); ending(); } });
+      setObj('지상', [{ t: '밖으로 나왔다', done: true }, { t: '확성기 전봇대의 전단 (선택)' }, { t: '큰길 동쪽 끝 — 고속도로 쪽으로 간다' }]);
+      const east = F.T(62, 24);
+      target({ x: east.x, y: east.y, r: 30, marker: true, reach: (tg) => { untarget(tg); toHighway(); } });
     });
   }
+  function toHighway() {
+    const L = [['sys', '큰길 끝에 고속도로 표지판. 「↓ 청하 42km」.'], ['sys', '표지판 기둥 아래, 검은 재가 한 줄 남쪽으로 나 있다.']];
+    if (S.kid) L.push(['kid', '…이모는 청하시에 살아요. 전단에 그렇게 써 있었어요.'], ['me', '그럼 가자. 걸어서.']);
+    else L.push(['me', '…벤치에 앉아 있을 수는 없다. 이 재가 어디까지 가는지 봐야 한다.']);
+    say(L, () => { ach('c5road'); goFloor('H1', 'walk'); }, true);
+  }
+  // ---- H1 고속도로 ----
+  function h1() {
+    setObj('고속도로', [{ t: '하행선을 따라 남쪽(동쪽)으로 걷는다' }]);
+    say([['sys', '무월 나들목. 하행선 네 차로에 차들이 멈춰 서 있다. 문이 전부 열려 있다.'], ['sys', '해가 진다. 가로등은 꺼져 있다.']].concat(S.kid ? [['kid', '사람이 하나도 없어요.']] : []), null, true);
+    target({ x: F.pts.radioCar.x, y: F.pts.radioCar.y + 8, r: 26, marker: false, reach: (tg) => { untarget(tg); G.audio.play('static', 30, 0);
+      say([['sys', '문 열린 승용차에서 라디오가 켜져 있다.'], ['radio', '…청하시 일대 유독가스 누출로 광역 대피 명령이 내려졌습니다. 주민 여러분은 관리 요원의 안내에—'], ['radio', '(잡음) …이상 없음. 이상 없음.'], ['me', '대피한 게 아니다. 가방도, 휴대전화도 그대로다.']], null, true); } });
+    target({ x: F.pts.ash.x, y: F.pts.ash.y, r: 30, marker: false, reach: (tg) => { untarget(tg);
+      say([['sys', '검은 재가 하행선 가운데를 따라 길게 이어진다. 발자국 모양의 얼룩이 섞여 있다. 맨발.'], ['me', '…그것도 이 길로 내려갔다. 걸어서. 사람 걸음으로.']].concat(S.kid ? [['kid', '우리보다 먼저요?']] : []).concat([['me', '지나간 자리마다 사람이 없다.']]), null, true); } });
+    target({ x: F.pts.van.x, y: F.pts.van.y, r: 40, marker: false, reach: (tg) => { untarget(tg); S.flags.vanOn = 1; vans.forEach((v) => { v.t = -3; v.x = v.x0; });
+      say([['sys', '등 뒤에서 엔진 소리. 탐조등 불빛이 차선을 훑으며 다가온다.'], ['me', '관리청 장갑차. 숨어야 한다. 덤불이든 차 뒤든.']], () => setObj('고속도로', [{ t: '관리청 장갑차 · 순찰조 눈에 띄지 않게' }, { t: '하행선을 따라 남쪽(동쪽)으로 걷는다' }]), true); } });
+    target({ x: F.pts.sign.x, y: F.pts.sign.y, r: 30, marker: true, reach: (tg) => { untarget(tg); say([['sys', '「청하 휴게소 1km」. 표지판 불빛만 혼자 켜져 있다.']], () => goFloor('H2', 'walk'), true); } });
+  }
+  // ---- H2 휴게소 ----
+  function h2Obj() { setObj('청하 휴게소', [{ t: '먹을 것 · 배터리를 찾는다 (선택)' }, { t: '관리청 임시 지휘소의 단말기를 본다', done: !!S.flags.read_spread }, { t: '동쪽 진입로로 빠져나간다', done: false }]); }
+  function h2() {
+    h2Obj();
+    say([['sys', '청하 휴게소. 주차장에 차가 가득하다. 시동이 걸린 채 멈춘 차도 있다.'], ['sys', '푸드코트 식판 위 국수가 말라붙어 있다. 젓가락이 그대로 꽂혀 있다.'], ['sys', '주차장 끝에 관리청 천막. 불이 켜져 있다.']].concat(S.kid ? [['kid', '…배고파요.'], ['me', '편의점에 뭐가 남아 있을 거야. 불 꺼지면 바로 숨고.']] : [['me', '불이 나가면 그것이 온다. 숨을 곳부터 봐 두자.']]), null, true);
+    target({ x: F.pts.court.x, y: F.pts.court.y, r: 30, marker: false, reach: (tg) => { untarget(tg); say([['sys', '푸드코트 텔레비전에서 뉴스가 반복된다. 소리는 없다.'], ['sys', '자막: 「청하시 가스 누출 — 광역 대피 완료. 인명 피해 없음」'], ['me', '…인명 피해 없음.']], null, true); } });
+    target({ x: F.pts.exit.x, y: F.pts.exit.y, r: 30, marker: true, when: () => !!S.flags.read_spread, reach: (tg) => { untarget(tg); say([['sys', '진입로 너머로 요금소 불빛이 보인다. 탐조등이 하늘을 긋는다.']], () => goFloor('H3', 'walk'), true); } });
+  }
+  // ---- H3 요금소 ----
+  function h3() {
+    setObj('청하 요금소', [{ t: '검문소를 들키지 않고 지나간다' }, { t: '(길) 요금소 부스 사이 차로 · 남쪽 배수관' }, { t: '요금소 부스 단말기 (선택)', done: !!S.flags.read_toll }]);
+    say([['sys', '청하 요금소. 바리케이드와 장갑차 두 대. 탐조등.'], ['cleaner', '(무전) …청하시 쪽 전선 오늘 새벽 도달. 날 밝기 전에 전원 철수.'], ['radio', '…확인. 남은 인원은 정리 대상.']].concat(S.kid ? [['kid', '정리가 뭐예요?'], ['me', '…몰라도 돼.']] : []), null, true);
+    target({ x: F.pts.exit.x, y: F.pts.exit.y, r: 30, marker: true, reach: (tg) => { untarget(tg); say([['sys', '요금소를 지났다. 등 뒤로 탐조등이 꺼진다. 철수가 시작됐다.'], ['sys', '동쪽 하늘이 밝아 온다.']], () => goFloor('H4', 'walk'), true); } });
+  }
+  // ---- H4 청하시 ----
+  function h4() {
+    setObj('청하시', [{ t: '사거리로 간다' }]);
+    say([['sys', '청하시. 해가 뜬다. 신호등이 혼자 바뀐다. 건너는 사람이 없다.']], null, true);
+    target({ x: F.pts.cross.x, y: F.pts.cross.y, r: 34, marker: true, reach: (tg) => { untarget(tg); G.audio.play('static', 40, 0);
+      const L = [['sys', '편의점 커피 머신에서 아직 김이 난다. 방금까지 누가 있었다.'], ['sys', '전봇대 확성기에서 방송이 나온다. 수많은 목소리가 섞여 있다. 처음 듣는 목소리들.'], ['spk', '…이상 없음. 이상 없음. 이상 없음.'], ['me', '…늦었다. 그것이 먼저 왔다.']];
+      say(L, () => {
+        const rows = [{ t: '사거리로 간다', done: true }]; if (S.kid) rows.push({ t: '이모네 아파트 (남서쪽 건물)' }); rows.push({ t: '벤치에 앉는다' });
+        setObj('청하시', rows);
+        if (S.kid) target({ x: F.pts.apt.x, y: F.pts.apt.y, r: 22, prompt: 'E 아파트 현관', act: (t2) => { untarget(t2);
+          say([['sys', '현관 유리문에 종이가 테이프로 붙어 있다.'], ['sys', '「혹시 이걸 보면, 여기서 기다려. 이모는 무월리 쪽으로 너 찾으러 간다.」'], ['kid', '…이모가 거꾸로 갔어요.'], ['sys', '아이가 종이를 접어 주머니에 넣는다. 울지 않는다.'], ['me', '…찾을 거야. 그것보다 먼저.']], () => ach('c5aunt'), true); } });
+        target({ x: F.pts.bench.x, y: F.pts.bench.y - 4, r: 22, prompt: 'E 벤치에 앉는다', act: (t2) => { untarget(t2); ending(); } });
+      }, true); } });
+  }
+
   function ending() {
     setObj(null); dlg.lock = true;
     const p = game.p, b = F.pts.bench; p.x = b.x - 4; p.y = b.y - 2; p.dir = 0; p.f = 0;
     const k = byKey('kid'); if (k) { k.follow = null; k.x = b.x + 12; k.y = b.y - 2; k.tx = k.x; k.ty = k.y; k.dir = 0; }
     api.fadeOut();
-    setTimeout(() => api.showStory({ ch: '', lines: ['대장 한서진 · 의무관 서도현 · 측량사 미나 · 정비사 강 · 통신 도윤 · 기록 막내', '개체 M-07', '그리고 무월리 주민 마흔두 명', '', '그림자는 기억한다'] }, () => {
+    setTimeout(() => api.showStory({ ch: '', lines: ['대장 한서진 · 의무관 서도현 · 측량사 미나 · 정비사 강 · 통신 도윤 · 기록 윤시우', '개체 M-07', '그리고 무월리 주민 마흔두 명', '청하시 시민들', '', '그림자는 기억한다'] }, () => {
       api.fadeIn(); FAC.shadowT = 0; // 크레디트 뒤: 벤치에 앉은 나 · 내 그림자가 일어섬
-      setTimeout(() => { api.showStory({ ch: '', lines: ['그림자는 기억한다.', '이제, 나도.', '…그리고 그림자도.'] }, () => { ach('c4end'); ach('c4shadow'); finish(); }); }, 7000);
+      setTimeout(() => { api.showStory({ ch: '', lines: ['그림자는 기억한다.', '이제, 나도.', '…그리고 그림자도.', '', '사건 기록 02 — 청하시'] }, () => { ach('c4end'); ach('c4shadow'); ach('c5end'); finish(); }); }, 7000);
     }), 1400);
   }
   function finish() {
-    FAC.clearCk(); game.fac = false; FAC.shadowT = null; hudFac(false, true);
+    FAC.clearCk(); game.fac = false; FAC.shadowT = null; hudFac(false, true); W.forceTemperate = null;
     game.facDone();
   }
   // 회상 도중 · 제4장 도중 처음 화면으로 나갈 때
-  FAC.abort = function () { if (!G.game.fac) return; G.game.fac = false; FAC.rescue = false; R = null; targets = []; npcs = []; obj = null; dlg.q = []; dlg.cur = null; dlg.lock = false; hudFac(false, true); };
+  FAC.abort = function () { if (!G.game.fac) return; G.game.fac = false; if (W) W.forceTemperate = null; FAC.rescue = false; R = null; targets = []; npcs = []; obj = null; dlg.q = []; dlg.cur = null; dlg.lock = false; hudFac(false, true); };
 
   // =====================================================================
   // 한 프레임
@@ -965,10 +1124,12 @@
       if (g.wait <= 0 || Math.hypot(g.tx - g.x, g.ty - g.y) < 4) { const w = F.wander[Math.floor(Math.random() * F.wander.length)]; const q = F.T(w[0], w[1]); g.tx = q.x; g.ty = q.y; g.wait = 5 + Math.random() * 4; }
       moveNpc(g, dt, 58);
       if (Math.random() < dt * 0.6) g.a += (Math.random() - 0.5) * 2.5;
+    } else if (g.st === 'inv' && FAC.roomOf(game.p) >= 0 && FAC.roomOf(g.inv) === FAC.roomOf(game.p)) { g.st = 'patrol'; g.wait = 0; g.invLong = 0; // 내가 숨은 방 안까지는 들어오지 않음
     } else if (g.st === 'inv') {
       g.tx = g.inv.x; g.ty = g.inv.y; moveNpc(g, dt, 50);
       if (Math.hypot(g.inv.x - g.x, g.inv.y - g.y) < 10) { g.look += dt; g.a += dt * 2.2; if (g.look > (g.invLong || 3.5)) { g.st = 'patrol'; g.wait = 0; g.invLong = 0; g.tx = g.route[g.ri].x; g.ty = g.route[g.ri].y; } }
     } else { // 순찰
+      { const pr = FAC.roomOf(game.p); if (pr >= 0) for (let k = 0; k < g.route.length && FAC.roomOf(g.route[g.ri]) === pr; k++) g.ri = (g.ri + 1) % g.route.length; } // 내가 있는 방 안의 순찰 지점은 건너뜀
       const r = g.route[g.ri];
       if (g.route.length > 1) {
         if (Math.hypot(r.x - g.x, r.y - g.y) < 4) { g.wait -= dt; g.a += Math.sin(clock * 1.6 + g.seed) * dt * 1.6; if (g.wait <= 0) { g.ri = (g.ri + 1) % g.route.length; g.wait = 2 + Math.random() * 2; } }
@@ -980,11 +1141,12 @@
     }
     const mv = Math.hypot(g.x - ox, g.y - oy); if (mv > 0.3) g.a = Math.atan2(g.y - oy, g.x - ox);
     g.dir = angDir(g.a);
-    if (g.st === 'safe') { g.sus = Math.max(0, g.sus - dt); return; }
+    if (g.st === 'safe' || FAC.talking()) { g.sus = Math.max(0, g.sus - dt); return; } // 대화 중엔 의심이 쌓이지 않음
     // 시야
     const v = sees(g, g.range, g.fov);
-    if (v > 0) { g.sus += dt * (0.55 + v * 1.4) * (1 + S.sec * 0.12); if (g.sus > 0.35 && !g.saidQ) { g.saidQ = true; G.audio.play('suspect', Math.hypot(g.x - p.x, g.y - p.y), 0); } if (g.sus > 0.5 && g.st !== 'panic') { g.st = 'inv'; g.inv = { x: p.x, y: p.y }; g.look = 0; } }
-    else { g.sus = Math.max(0, g.sus - dt * 0.35); if (g.sus < 0.1) g.saidQ = false; }
+    if (v > 0 && FAC.inRoom(p)) { g.sus = Math.max(0, g.sus - dt * 0.5); } // 방 안에 있으면 들키지 않음
+    else if (v > 0) { g.sus += dt * (0.55 + v * 1.4) * (1 + S.sec * 0.12) * 0.67; if (g.sus > 0.35 && !g.saidQ) { g.saidQ = true; G.audio.play('suspect', Math.hypot(g.x - p.x, g.y - p.y), 0); } if (g.sus > 0.5 && g.st !== 'panic') { g.st = 'inv'; g.inv = { x: p.x, y: p.y }; g.look = 0; } }
+    else { g.sus = Math.max(0, g.sus - dt * 0.5); if (g.sus < 0.1) g.saidQ = false; }
     // 달리는 소리
     if (p.noise >= 1 && !p.hidden && Math.hypot(p.x - g.x, p.y - g.y) < 5 * TS && g.st !== 'panic') { g.st = 'inv'; g.inv = { x: p.x, y: p.y }; g.look = 0; }
     if (g.sus >= 1) busted(g);
@@ -992,7 +1154,7 @@
   function angDir(a) { const c = Math.cos(a), s2 = Math.sin(a); return Math.abs(c) > Math.abs(s2) * 2 ? (c < 0 ? 2 : 3) : Math.abs(s2) > Math.abs(c) * 2 ? (s2 < 0 ? 1 : 0) : s2 > 0 ? (c > 0 ? 4 : 5) : (c > 0 ? 6 : 7); }
   // 들킴: 격리실로 끌려감 → 체크포인트에서 다시 · 보안 등급 상승 · 들킨 자리에 카메라
   function busted(g) {
-    if (S.busy) return; S.busy = true; dlg.lock = true;
+    if (S.busy || FAC.talking() || FAC.inRoom(game.p)) return; S.busy = true; dlg.lock = true;
     const p = game.p, spot = { x: p.x, y: p.y };
     G.audio.play('alarm'); game.flash = 0.6; S.sec = Math.min(5, S.sec + 1); ach('c4caught');
     const line = g && g.role === 'res' ? [['res', '여기! 개체가 나와 있어요!']] : [['cleaner', 'M-06 발견. 제압한다.']];
@@ -1025,9 +1187,9 @@
     if (c.dead) return;
     c.off = Math.max(0, c.off - dt);
     c.a = c.a0 + Math.sin(clock * 0.5 + c.ph) * c.amp * 0.6;
-    if (P.st !== 'on' && P.st !== 'warn' || c.off > 0) { c.sus = 0; return; }
+    if (P.st !== 'on' && P.st !== 'warn' || c.off > 0 || FAC.talking()) { c.sus = 0; return; }
     const v = sees(c, c.range, 0.42);
-    if (v > 0) { c.sus += dt * (0.7 + v) * (1 + S.sec * 0.1); if (c.sus > 0.3 && !c.beep) { c.beep = true; G.audio.play('bleep', Math.hypot(c.x - game.p.x, c.y - game.p.y), 0); } }
+    if (v > 0) { c.sus += dt * (0.7 + v) * (1 + S.sec * 0.1) * 0.67; if (c.sus > 0.3 && !c.beep) { c.beep = true; G.audio.play('bleep', Math.hypot(c.x - game.p.x, c.y - game.p.y), 0); } }
     else { c.sus = Math.max(0, c.sus - dt * 0.5); if (c.sus < 0.1) c.beep = false; }
     if (c.sus >= 1) { // 경보: 가까운 청소부가 달려옴
       c.sus = 0; c.off = 6; G.audio.play('alarm'); S.sec = Math.min(5, S.sec + 1); api.popup('카메라 경보! 보안 등급 ' + S.sec, '#e06050');
@@ -1102,6 +1264,7 @@
 
   FAC.step = function (dt) {
     const p = game.p, m = game.monster, api2 = game.api;
+    FAC._autoT = (FAC._autoT || 0) + dt; if (FAC._autoT > 15) { FAC._autoT = 0; FAC.autosave(false); } // 15초마다 (안전할 때만) 자동 저장
     clock += dt; game.playT = (game.playT || 0) + dt;
     if (!p.hidden && !api2.freeAt(p.x, p.y)) game.unstick(p);
     if (!R) powerTick(dt);
@@ -1110,7 +1273,7 @@
     const lights = FAC.lights([]);
     if (m.alive) for (const s of lights) { if (s.r < 2 * TS) continue; const dm = Math.hypot(s.x - m.x, s.y - m.y); if (dm < 8 * TS && Math.random() < 0.2 * (1 - dm / (8 * TS)) + 0.03) s.k = (s.k || 1) * (0.5 + Math.random() * 0.3); }
     G.light.set(lights);
-    G.light.ambient = R ? 0.35 : F && F.id === 'S' ? 0.55 : 0.02;
+    G.light.ambient = R ? 0.35 : F && F.cfg && P.st !== 'off' ? F.cfg.amb : F && F.id === 'S' ? 0.55 : 0.02;
     // 숨기
     const locked = FAC.locked() || game.panel;
     if (p.hidden) {
@@ -1150,12 +1313,14 @@
       if (FAC.uvT) { FAC.uvT -= dt; if (FAC.uvT <= 0) FAC.uvT = 0; }
     }
     // 대사
-    if (dlg.cur) { if (I.hit('Space') || I.hit('Enter') || FAC._clickNext || (dlg.lock && I.hit('KeyE'))) { if (dlg.lock) I.pressed.KeyE = false; FAC._clickNext = false; nextLine(); } }
+    if (dlg.cur && performance.now() - (dlg.at || 0) < 1000) { FAC._clickNext = false; I.pressed.Space = false; if (!dlg.lock) game.autoSkip(dlg.at, document.getElementById('mdlg')); } // 뜬 지 1초가 지나야 넘길 수 있음
+    else if (dlg.cur) { if (I.hit('Space') || FAC._clickNext || (!dlg.lock && game.autoSkip(dlg.at, document.getElementById('mdlg')))) { I.pressed.Space = false; FAC._clickNext = false; nextLine(); } }
     FAC._clickNext = false;
     // 사람들
     for (const n of npcs.slice()) { if (n.role) { if (!dlg.lock || n.st === 'panic') guardTick(n, dt); } else moveNpc(n, dt); }
     if (!dlg.lock) for (const c of cams) camTick(c, dt);
     if (F) floorEvents(dt);
+    if (vans.length) vanTick(dt);
     if (R) rescueTick(dt);
     // 도구 효과
     for (const e of fx) { e.t -= dt; if (e.k === 'fl' && e.t <= 0) bang(e.x, e.y); }
@@ -1187,6 +1352,21 @@
     if (!R) hudTick();
     if (obj) { FAC._objT = (FAC._objT || 0) - dt; if (FAC._objT <= 0) { FAC._objT = 0.5; drawObj(); } }
   };
+  // 관리청 장갑차: 차선을 따라 지나가며 전조등 · 탐조등으로 훑음
+  let vans = [];
+  function vanTick(dt) {
+    if (!S.flags.vanOn) return;
+    for (const v of vans) {
+      if (v.t < 0) { v.t += dt; if (v.t >= 0) G.audio.play('lift', 200, 0); continue; }
+      v.x += v.spd * dt * v.dir; v.sweep = (v.sweep || 0) + dt;
+      if (v.x > v.x1) { v.x = v.x0; v.t = -v.gap; v.sus = 0; continue; }
+      if (FAC.talking() || S.busy) continue;
+      const head = { x: v.x + 30, y: v.y, a: 0, stun: 0 }, spot = { x: v.x + 10, y: v.y, a: Math.sin(v.sweep * 0.9) * 1.3 + (Math.sin(v.sweep * 0.37) > 0 ? 0.6 : -0.6), stun: 0 };
+      const vis = Math.max(sees(head, 10, 0.45), sees(spot, 9, 0.22));
+      if (vis > 0) { v.sus += dt * (1.2 + vis * 2); if (v.sus > 0.3 && !v.beep) { v.beep = true; G.audio.play('suspect', 60, 0); } } else { v.sus = Math.max(0, v.sus - dt * 0.6); if (v.sus < 0.1) v.beep = false; }
+      if (v.sus >= 1) { v.sus = 0; v.x = v.x0; v.t = -v.gap; busted(null); }
+    }
+  }
   function faint() {
     if (S.busy) return; S.busy = true; api.fadeOut(); G.audio.play('thud');
     setTimeout(() => { S.busy = false; S.shadow = +(S.shadow + 0.01).toFixed(2); respawn('어둠 속에서 정신을 잃었다 — 진정제를 챙겨라'); }, 1000);
@@ -1215,7 +1395,7 @@
   // =====================================================================
   // 그리기 고리
   // =====================================================================
-  FAC.darkness = () => (R ? null : F && F.id === 'S' ? 0.2 : P.st === 'on' || P.st === 'warn' ? 0.9 : 0.965); // 불이 켜진 격리동은 형광등 아래처럼 조금 더 보임
+  FAC.darkness = () => (R ? null : F && F.cfg && P.st !== 'off' ? F.cfg.dark : F && F.id === 'S' ? 0.2 : P.st === 'on' || P.st === 'warn' ? 0.9 : 0.965); // 불이 켜진 격리동은 형광등 아래처럼 조금 더 보임
   FAC.lights = function (list) {
     const p = game.p;
     if (R) {
@@ -1228,13 +1408,15 @@
       if (P.st === 'off') for (const l of F.elamps) list.push({ x: l.x, y: l.y, r: 2.3 * TS, col: [255, 50, 40], k: 0.32, flick: true });
       for (const l of F.always) list.push(Object.assign({ flick: true }, l));
       if (FAC.spot) list.push({ x: FAC.spot.x, y: FAC.spot.y, r: 5 * TS, col: [240, 245, 255], k: 1 });
+      for (const v of vans) if (v.t >= 0) { list.push({ x: v.x + 44, y: v.y, r: 4.5 * TS, col: [250, 245, 220], k: 0.95 }); const a = Math.sin((v.sweep || 0) * 0.9) * 1.3 + (Math.sin((v.sweep || 0) * 0.37) > 0 ? 0.6 : -0.6); list.push({ x: v.x + 10 + Math.cos(a) * 80, y: v.y + Math.sin(a) * 80, r: 3 * TS, col: [235, 240, 255], k: 0.9 }); }
       for (const n of npcs) if (!n.hidden && (n.key === 'cleaner' || n.key === 'chief') && (n.role ? n.st !== 'safe' : true) && !n.stunT) list.push({ x: n.x + Math.cos(n.a || 0) * 14, y: n.y - 6 + Math.sin(n.a || 0) * 10, r: 2.4 * TS, col: [235, 240, 255], k: 0.75 });
       if (byKey('han') && !byKey('han').hidden) { const h = byKey('han'); list.push({ x: h.x, y: h.y - 8, r: 3.4 * TS, col: [255, 190, 110], flick: true, k: 0.85 }); }
       for (const e of fx) if (e.k === 'glow') list.push({ x: e.x, y: e.y, r: 9 * TS * (e.t / 0.5), col: [255, 255, 255], k: 1 });
     }
-    if (p.lan.on && p.lan.fuel > 0 && !p.hidden) list.push({ x: p.x, y: p.y - 8, r: (R ? 4.3 : 4.6) * TS * (p.lan.fuel < 12 ? 0.7 + Math.random() * 0.2 : 1), col: R ? [255, 190, 110] : [240, 235, 215], flick: !!R, k: 0.95, hand: true });
+    const bob = p.f ? 0 : G.breathBob(0.5);
+    if (p.lan.on && p.lan.fuel > 0 && !p.hidden) list.push({ x: p.x, y: p.y - 8 - bob, r: (R ? 4.3 : 4.6) * TS * (1 + bob * 0.012) * (p.lan.fuel < 12 ? 0.7 + Math.random() * 0.2 : 1), col: R ? [255, 190, 110] : [240, 235, 215], flick: !!R, k: 0.95, hand: true });
     if (FAC.uvT) list.push({ x: p.x, y: p.y - 8, r: 4.2 * TS, col: [150, 90, 255], k: 0.9, uv: true });
-    list.push({ x: p.x, y: p.y - 6, r: 1.3 * TS, k: 0.5, vis: true });
+    if (!p.hidden) list.push({ x: p.x, y: p.y - 6, r: 1.3 * TS, k: 0.5, vis: true }); // 숨으면 내 자리 둘레 빛도 꺼짐
     return list;
   };
   FAC.ents = function (ents, ctx, camX, camY, t) {
@@ -1244,6 +1426,7 @@
     for (const q of props) if (q.floor === F.id && !q.hidden) { const im = pic[q.pic] || G.spr[q.pic] || (q.pic === 'bigCage0' ? G.spr.bigCage[S.flags.cageBroken ? 1 : 0] : null); if (im) ents.push({ y: q.y, f: () => ctx.drawImage(im, Math.round(q.x * K - camX - q.ox), Math.round(q.y * K - camY - q.oy)) }); }
     for (const it of items) if (!it.done) { const s = G.spr.icon[it.id]; if (s) ents.push({ y: it.y - 4, f: () => { const bob = Math.sin(t * 3 + it.x) * 1; ctx.drawImage(s, Math.round(it.x * K - camX - s.width / 2), Math.round(it.y * K - camY - s.height + bob)); } }); }
     for (const c of cams) ents.push({ y: c.y + 10, f: () => { const s = G.spr.camera; ctx.drawImage(s, Math.round(c.x * K - camX - s.width / 2), Math.round(c.y * K - camY - s.height / 2)); if (!c.dead && (P.st === 'on' || P.st === 'warn') && !c.off) { ctx.fillStyle = c.sus > 0.3 ? '#ff3a2a' : (Math.floor(t * 2) % 2 ? '#c83a2a' : '#501010'); ctx.fillRect(Math.round(c.x * K - camX) - 1, Math.round(c.y * K - camY) - 1, 2, 2); } } });
+    for (const v of vans) if (v.t >= 0) ents.push({ y: v.y + 8, f: () => ctx.drawImage(pic.car2, Math.round(v.x * K - camX - 38), Math.round(v.y * K - camY - 30)) });
     if (game.lure) ents.push({ y: game.lure.y, f: () => { const s = G.spr.icon.recorder; if (s) ctx.drawImage(s, Math.round(game.lure.x * K - camX - s.width / 2), Math.round(game.lure.y * K - camY - s.height)); } });
     addNpcs(ents, ctx, camX, camY);
     // 크레디트 뒤: 벤치 옆에서 내 그림자가 혼자 일어섬
@@ -1255,8 +1438,8 @@
       if (n.hidden) continue;
       ents.push({ y: n.y, f: () => {
         const set = sprOf(n.key, n.key !== 'kid'), s = set[n.dir][n.f ? 1 + (Math.floor(n.f) % G.spr.WALK_N) : 0];
-        if (n.small) ctx.drawImage(s, Math.round(n.x * K - camX - 9), Math.round(n.y * K - camY - 23), 19, 25);
-        else ctx.drawImage(s, Math.round(n.x * K - camX - 12), Math.round(n.y * K - camY - 30));
+        if (n.small) G.drawChar(ctx, s, Math.round(n.x * K - camX - 9), Math.round(n.y * K - camY - 23), !n.f, G.seedOf(n.key + (n.seed || '')), 19, 25);
+        else G.drawChar(ctx, s, Math.round(n.x * K - camX - 12), Math.round(n.y * K - camY - 30), !n.f, G.seedOf(n.key + (n.seed || '')));
       } });
     }
   }
@@ -1283,7 +1466,7 @@
     for (const n of npcs) {
       if (n.hidden || n.role || Math.hypot(n.x - p.x, n.y - p.y) > 70) continue;
       const X = Math.round(n.x * K - camX), Y = Math.round(n.y * K - camY - (n.small ? 27 : 35));
-      ctx.fillStyle = '#000'; ctx.fillText(NAME[n.key] || '', X + 1, Y + 1); ctx.fillStyle = COL[n.key] || '#ccc'; ctx.globalAlpha = 0.85; ctx.fillText(NAME[n.key] || '', X, Y); ctx.globalAlpha = 1;
+      void X; void Y; // 머리 위 이름표는 표시하지 않음
     }
     ctx.textAlign = 'left';
     if (dlg.lock) return;
@@ -1298,7 +1481,7 @@
   };
   // 그것에게 잡힘: 죽지 않음. 기억 대신 그림자가 조금 더 늦어짐
   FAC.caught = function (m) {
-    if (S.busy) return; S.busy = true;
+    if (S.busy || FAC.talking() || FAC.inRoom(game.p)) return; S.busy = true;
     G.audio.play('scream'); game.shake = 6; game.flash = 1;
     S.shadow = +(S.shadow + 0.02).toFixed(2); m.mode = 'flee'; m.fleeT = 12;
     api.fadeOut();
@@ -1306,6 +1489,13 @@
   };
   // 흉내 목소리 (격리동): 잡아먹힌 사람들
   const FVOICE = [{ t: '막내야, 이쪽이야.', who: '— 미나의 목소리' }, { t: '이상 없음. 이상 없음.', who: '— 청소부의 목소리' }, { t: '문 열어 줄게. 나와.', who: '— 의무관의 목소리' }, { t: '엄마 여기 있어.', who: '— 누군가의 목소리' }, { t: '불 꺼. 들킨다.', who: '— 강의 목소리' }];
+  FAC.invHTML = function () { // 가방 창에 붙는 격리동 물건 · 카드
+    if (!S) return '';
+    const it = Object.keys(S.inv || {}).filter((k) => S.inv[k] > 0).map((k) => `<div class="fac-it">${INAME[k] || k} × ${S.inv[k]}</div>`).join('');
+    const CN = { white: '흰 카드', blue: '파란 카드', red: '빨간 카드', black: '검은 카드' };
+    const cd = ['white', 'blue', 'red', 'black'].filter((c) => S.cards[c]).map((c) => `<div class="fac-it"><i class="cd ${c}"></i>${CN[c]}</div>`).join('');
+    return `<div class="inv-h">격리동에서 주운 것</div><div class="fac-inv">${it || '<div class="fac-it dim">아직 없다</div>'}</div>` + (cd ? `<div class="inv-h">출입 카드</div><div class="fac-inv">${cd}</div>` : '') + '<div class="sub" style="margin-top:6px">R 배터리 · Q 진정제 · 1 섬광탄 · 2 녹음기 — 바깥에서 가져온 물건은 여기서는 쓸 수 없다</div>';
+  };
   FAC.voice = function (m, d, pan) { const v = FVOICE[Math.floor(Math.random() * FVOICE.length)]; game.voiceText(v.t, v.who, d, pan); };
 
   // =====================================================================
@@ -1330,7 +1520,7 @@
     el.innerHTML = `<div class="fl">${F.name}</div>` + (pwShow ? `<div class="pw">${pwShow}</div>` : '') +
       (F.id !== 'S' ? `<div class="row">손전등 ${bar(p.lan.fuel, '#e8d8a0')}</div><div class="row">진정제 ${bar(p.food, '#8ac0e0')}</div><div class="row">정신 ${bar(p.sanity, '#b090e0')}</div>` : '') +
       (inv ? `<div class="row sm">${inv}${S.inv.uvlight ? ' · 자외선 (3)' : ''}</div>` : '') + (cards ? `<div class="row">${cards}</div>` : '') +
-      (F.id !== 'S' ? `<div class="row sm">보안 등급 ${'▮'.repeat(S.sec)}${'▯'.repeat(5 - S.sec)} · 그림자 지연 ${S.shadow.toFixed(2)}초</div>` : '') +
+      (F.id !== 'S' ? `<div class="row sm">보안 등급 ${'■'.repeat(S.sec)}${'□'.repeat(5 - S.sec)} · 그림자 지연 ${S.shadow.toFixed(2)}초</div>` : '') +
       (F.id !== 'S' ? '<div class="row sm key">F 손전등 · R 배터리 · Q 진정제 · 1 섬광탄 · 2 녹음기 · E 상호작용 · Shift 달리기</div>' : '');
   }
   function css() {
@@ -1349,8 +1539,11 @@ body.fac #hud, body.fac #hot { display: none !important; }
 #fhud .cd { display: inline-block; width: 16px; height: 10px; border: 1px solid #222; margin-right: 2px; }
 #fhud .cd.white { background: #e8e8e4; } #fhud .cd.blue { background: #3a6ad0; } #fhud .cd.red { background: #c83a32; } #fhud .cd.black { background: #18181a; border-color: #888; }
 #mobj .or.timer { color: #e0a060; }
+.fac-inv { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; font-size: 12px; } .fac-it { display: flex; align-items: center; gap: 5px; color: #d8d4c8; } .fac-it.dim { color: #6a6470; }
+#panel .cd { display: inline-block; width: 16px; height: 10px; border: 1px solid #222; }
+body.fac #mobj { left: auto; right: 14px; top: 14px; } /* 할 일 목록은 오른쪽 위 (왼쪽 위 상태창과 겹치지 않게) */
 `;
     document.head.appendChild(st);
   }
-  FAC._dbg = () => ({ S, F, P, npcs, targets, cams, dlg, skip: nextLine, busted, holdDone, cageBreak, spawnMonster });
+  FAC._dbg = () => ({ S, F, P, npcs, targets, cams, dlg, skip: nextLine, busted, holdDone, cageBreak, spawnMonster, vans, doc });
 })();

@@ -1,5 +1,6 @@
 @font-face { font-family: "Galmuri11"; src: url("fonts/Galmuri11.woff2") format("woff2"); font-display: block; }
 @font-face { font-family: "Galmuri11"; src: url("fonts/Galmuri11-Bold.woff2") format("woff2"); font-weight: bold; font-display: block; }
+@font-face { font-family: "NanumPen"; src: url("fonts/NanumPenScript.ttf") format("truetype"); font-display: swap; }
 @font-face { font-family: "Galmuri9"; src: url("fonts/Galmuri9.woff2") format("woff2"); font-display: block; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -202,9 +203,24 @@ button:disabled { opacity: 0.38; cursor: default; }
 #mdlg.bubble.flip::after { bottom: auto; top: -10px; border-top: 0; border-bottom: 8px solid rgba(236, 228, 208, 0.96); filter: drop-shadow(0 -2px 0 #1a1410); }
 
 /* 증거물 확대 (사진 · 발자국) */
-#evidence { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,0.78); display: flex; align-items: center; justify-content: center; cursor: pointer; }
+#evidence { position: fixed; inset: 0; z-index: 70; background: rgba(0,0,0,0.78); display: flex; align-items: center; justify-content: center; }
 #evidence.hidden { display: none; }
 #evidence .ev-card { display: flex; flex-direction: column; align-items: center; gap: 14px; }
 #evidence canvas { image-rendering: pixelated; box-shadow: 0 10px 40px rgba(0,0,0,0.8); }
 #evidence .ev-cap { font-family: "Galmuri11"; font-size: 15px; color: #e6d8b4; text-align: center; max-width: 70vw; line-height: 1.6; }
 #evidence .ev-next { font-family: "Galmuri9"; font-size: 11px; color: #7a6e58; animation: blink 1.4s infinite; }
+
+#compass { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 7; width: 58px; height: 58px; pointer-events: none; font-family: "Galmuri9", monospace; font-size: 11px; text-shadow: 1px 1px 0 #000, 0 0 3px #000; }
+#compass.hidden { display: none; }
+#compass b { position: absolute; font-weight: normal; color: #a8a090; line-height: 1; }
+#compass .n { top: 0; left: 50%; transform: translateX(-50%); color: #e8c35a; }
+#compass .s { bottom: 0; left: 50%; transform: translateX(-50%); }
+#compass .w { left: 0; top: 50%; transform: translateY(-50%); }
+#compass .e { right: 0; top: 50%; transform: translateY(-50%); }
+#compass i { position: absolute; left: 50%; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid rgba(200,190,170,0.35); background: radial-gradient(circle, rgba(0,0,0,0.45) 0 60%, transparent 61%); }
+#compass i::before { content: ''; position: absolute; left: 50%; top: 3px; transform: translateX(-50%); border-left: 4px solid transparent; border-right: 4px solid transparent; border-bottom: 11px solid #c8503c; }
+#compass i::after { content: ''; position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); border-left: 4px solid transparent; border-right: 4px solid transparent; border-top: 11px solid #8a8478; }
+
+.note-paper { display: flex; flex-direction: column; align-items: center; margin: 6px 0 4px; }
+.note-paper .nt { font-weight: bold; font-size: 13px; color: #d8c8a0; margin-bottom: 8px; align-self: flex-start; }
+.note-paper canvas { max-width: 100%; max-height: 62vh; width: auto; box-shadow: 0 6px 24px rgba(0,0,0,0.7); transform: rotate(-0.6deg); }

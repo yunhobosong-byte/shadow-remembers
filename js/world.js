@@ -102,6 +102,7 @@
   // 지형 종류: 아주 큰 노이즈로 숲 / 사막 / 설원. 시작 오두막 근처는 늘 숲
   W.biome = function (x, y) {
     if (y >= MY0) return 0; // 땅속
+    if (W.forceTemperate && W.forceTemperate(x, y)) return 0; // 격리동 · 제5장 지역: 늘 보통 숲 (야자수 · 눈 소나무가 나오지 않게)
     const s = W.seed, dh = Math.hypot(x - HOME, y - HOME);
     // 좌표를 노이즈로 비틀어서 경계가 반듯한 직선이 아니라 구불구불하게
     const wx = x + (G.fbm(x / 45, y / 45, s + 221) - 0.5) * 80, wy = y + (G.fbm(x / 45, y / 45, s + 231) - 0.5) * 80;
@@ -339,10 +340,12 @@
   W.def = (x, y) => O[W.ot(x, y)];
   W.setG = (x, y, v) => { if (W.inside(x, y)) cellAt(x, y).g[((y & 31) << 5) | (x & 31)] = v; }; // 바닥 바꾸기 (회상 속 마을을 지을 때)
   // 사람이 못 지나가는 칸 (문은 사람은 지나감)
+  W.indoor = (p) => !G.game.memory && !G.game.fac && W.ground_(Math.floor(p.x / TS), Math.floor(p.y / TS)) === GR.floor;
   W.solid = function (x, y, who) {
     if (!W.inside(x, y)) return true;
     const i = y * N + x;
     if (W.ground_(x, y) === GR.water) return true;
+    if (who === 'monster' && W.ground_(x, y) === GR.floor && !G.game.memory && !G.game.fac) return true; // 그것은 방(집 안)에 들어오지 못함
     const d = O[W.ot(x, y)];
     if (!d) return false;
     if (d.sdoor) return !(W.data.get(i) || {}).open; // 격리동 철문: 열려 있을 때만 지나감 (사람도 그것도)
@@ -373,7 +376,7 @@
     for (const [i, dt] of W.data) {
       const d = O[W.o(i)]; if (!d || !d.light) continue;
       if (d.fuel && dt.fuel <= 0) continue;
-      out.push({ x: (i % N + 0.5) * TS, y: (Math.floor(i / N) + 0.5) * TS, r: d.light * TS, col: d.color, uv: d.uv, i });
+      out.push({ x: (i % N + 0.5) * TS, y: (Math.floor(i / N) + 0.5) * TS, r: d.light * TS, col: d.color, uv: d.uv, i, vis: d.cage || undefined }); // 빛 감옥의 빛은 보이기만 함 (그것을 쫓지 않고 꾀어 들임)
     }
     return out;
   };
@@ -512,7 +515,7 @@
         else if (big < 0.016 && gt === GR.grass && dens < 0.45) put(D.puddle[(big * 9999 | 0) % 2], 7, false);
       }
     }
-    W.chunks.set(k, c); return c;
+    G.hdMark(c); W.chunks.set(k, c); return c;
   };
   W.drawGround = function (ctx, camX, camY) {
     const c0 = Math.floor(camX / (CH * RS)), r0 = Math.floor(camY / (CH * RS));
@@ -645,7 +648,7 @@
   // ---------------- 지붕: 건물 밖에서는 덮여 있고, 들어가면 걷힘 ----------------
   function roofCanvas(R) {
     if (R._roof) return R._roof;
-    if (R.mine) return (R._roof = G.spr.mineHill(R.w * G.RS + 6, R.h * G.RS - Math.round(G.RS * 0.45), R.entrance.x - R.x0, R.seedR || 7));
+    if (R.mine) return (R._roof = G.hdMark(G.spr.mineHill(R.w * G.RS + 6, R.h * G.RS - Math.round(G.RS * 0.45), R.entrance.x - R.x0, R.seedR || 7)));
     const RS = G.RS, w = R.w * RS + 6, h = R.h * RS - Math.round(RS * 0.45), c = document.createElement('canvas'); c.width = w; c.height = h;
     const x = c.getContext('2d'), r = G.rng((R.x0 * 73856093) ^ (R.y0 * 19349663));
     const base = R.home ? '#5a2e22' : G.pick(r, ['#3a3540', '#40372f', '#363b3a']);
@@ -670,7 +673,7 @@
     const bio = W.biome(R.x0, R.y0);
     if (bio === 2) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(214,224,234,0.78)'; x.fillRect(0, 0, w, h - 3); for (let i = 0; i < w * h / 30; i++) { x.fillStyle = r() < 0.5 ? '#eef3f7' : '#a9b6c4'; x.fillRect(r() * w, r() * (h - 3), 2, 1); } x.globalCompositeOperation = 'source-over'; } // 눈 쌓인 지붕
     else if (bio === 1) { x.globalCompositeOperation = 'source-atop'; x.fillStyle = 'rgba(150,120,70,0.35)'; x.fillRect(0, 0, w, h); x.globalCompositeOperation = 'source-over'; } // 모래 먼지
-    R._roof = c; return c;
+    R._roof = G.hdMark(c); return c;
   }
   // 프레임마다: 안에 있는지 보고 지붕을 천천히 걷거나 덮음
   W.updateRoofs = function (p, dt) {
@@ -683,6 +686,7 @@
   // 건물 남쪽 벽 줄을 그린 직후에 지붕을 그림 → 건물 앞(아래쪽) 나무는 지붕보다 앞에 보임
   // below = true 이면: 남쪽 벽이 화면 아래로 벗어난 건물 (그 줄을 안 그려서 지붕이 빠지던 문제)
   W.drawRoofRow = function (ctx, ty, camX, camY, below) {
+    if (G.game.fac) return; // 격리동: 바깥 세계 폐허의 지붕이 시설 위에 남지 않게
     const RS = G.RS;
     for (const R of W.ruins || []) {
       const row = R.y0 + R.h - 1;

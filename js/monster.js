@@ -17,7 +17,7 @@
     gen = gen || 1;
     return {
       gen, alive: false, x: 0, y: 0, mode: 'sleep', t: 0, dir: 1, frame: 0, stun: 0, path: [], pathT: 0, think: 0,
-      stats: { speed: 66 + gen * 6, stalk: 42 + gen * 5, hear: 220 + gen * 30, see: 120 + gen * 15, tol: 0.25 + (gen - 1) * 0.08, smart: gen },
+      stats: { speed: 72, stalk: 40, hear: 250, see: 135, tol: 0.25, smart: 1 }, // 몇 번을 다시 일어나도 처음 모습 · 처음 힘으로 (배운 것만 쌓임)
       mem: { heat: {}, hides: {}, traps: 0, lures: 0, breaks: 0, light: 0, hits: 0, catches: 0, nights: 0, said: {} },
       lastSeen: null, lastSeenT: -99, searchList: null, ambushT: 0
     };
@@ -193,7 +193,7 @@
       if (m.mode === 'chase' && m.t - m.lastSeenT > 7) { m.mode = 'search'; m.searchList = null; m.target = m.lastSeen; m.t0 = m.t; }
       if (m.mode === 'search' && m.t - m.t0 > 30) m.mode = 'stalk';
       // 목표 정하기
-      if (m.mode === 'chase') m.target = { x: p.x, y: p.y };
+      if (m.mode === 'chase') m.target = p.hidden ? (m.lastSeen || m.target) : { x: p.x, y: p.y }; // 숨으면 마지막으로 본 곳까지만 안다
       else if (m.mode === 'flee') {
         let bx = 0, by = 0; for (const s of G.light.list) { const k = Math.hypot(s.x - m.x, s.y - m.y); if (k < s.r * 1.3) { bx += (m.x - s.x) / (k + 1); by += (m.y - s.y) / (k + 1); } }
         const L = Math.hypot(bx, by) || 1; m.target = { x: m.x + bx / L * 6 * TS, y: m.y + by / L * 6 * TS };
@@ -224,7 +224,8 @@
           m.retarget = d > 12 * TS ? 2.5 : 6;
           // 그것은 내가 대충 어디 있는지 안다: 밤이 깊을수록 범위를 좁혀 옴
           const rr = Math.max(2, 9 - m.t / 6) * TS, a = Math.random() * 6.283;
-          const near = m.lastSeen && m.t - m.lastSeenT < 20 ? m.lastSeen : { x: p.x + Math.cos(a) * rr * Math.random(), y: p.y + Math.sin(a) * rr * Math.random() };
+          const base = p.hidden ? (m.lastSeen || { x: m.x, y: m.y }) : p, rr2 = p.hidden ? rr + 6 * TS : rr; // 숨어 있으면 내 자리를 모름: 마지막으로 본 곳 근처를 헤맴
+          const near = m.lastSeen && m.t - m.lastSeenT < 20 ? m.lastSeen : { x: base.x + Math.cos(a) * rr2 * Math.random(), y: base.y + Math.sin(a) * rr2 * Math.random() };
           const hab = pickHabit(m, near);
           if (hab && Math.random() < 0.35 + m.stats.smart * 0.12) { m.target = hab; if (m.stats.smart >= 2 && Math.random() < 0.4) { m.mode = 'ambush'; m.ambushT = 18; learn(m, 'ambush', '그것이 네가 자주 지나가는 길목에 숨어 기다리기 시작했다.'); } }
           else m.target = near;
@@ -249,13 +250,13 @@
         if (m.mode === 'break') m.mode = m._prevMode || 'stalk';
         const lunge = m.mode === 'chase' && d < 4 * TS ? 1.35 : 1; // 가까워지면 확 덮침
         const far = m.mode !== 'chase' && m.mode !== 'flee' && m.mode !== 'ambush' && d > 12 * TS; // 멀리 떨어지면 안 보이는 곳에서 빠르게 따라붙음
-        const sp = (m.mode === 'chase' || m.mode === 'flee' || far ? m.stats.speed * (far ? 1.15 : 1) : m.stats.stalk) * (m.mode === 'flee' ? 1.2 : 1) * lunge;
+        const sp = Math.min((m.mode === 'chase' || m.mode === 'flee' || far ? m.stats.speed * (far ? 1.15 : 1) : m.stats.stalk) * (m.mode === 'flee' ? 1.2 : 1) * lunge, m.mode === 'flee' || far ? 1e9 : MN.MAXSP); // 보이는 데서는 걷는 사람보다 조금 느림
         const dx = nx.x - m.x, dy = nx.y - m.y, L = Math.hypot(dx, dy);
         if (L < 2) m.path.shift(); else { m.x += dx / L * Math.min(L, sp * dt); m.y += dy / L * Math.min(L, sp * dt); m.dir = dx < 0 ? -1 : 1; }
         // 덫 밟기
         const cx = Math.floor(m.x / TS), cy = Math.floor(m.y / TS), cd = W.def(cx, cy);
         if (cd && cd.trap) { const td = W.data.get(W.idx(cx, cy)); if (td && !td.shut) { td.shut = true; m.stun = 6; m.mem.traps++; if (G.game.ach && !G.game.memory) G.game.ach('trap'); m.mode = 'trapped'; G.audio.play('snap', d, pan); G.audio.play('growl', d, pan); game.dropTrace(m.x, m.y, 1); game.journal('그것이 덫에 걸렸다! 잠깐 움직이지 못한다.'); } }
-        if (cd && cd.cage) { m.mode = 'caged'; game.captured(m, cx, cy); return; }
+        if (cd && cd.cage) { const ci = W.idx(cx, cy), cdt = W.data.get(ci) || {}; cdt.used = true; W.data.set(ci, cdt); m.mode = 'caged'; game.captured(m, cx, cy); return; } // 한 번 그것을 가둔 감옥은 다시 거둘 수 없음
       }
     }
     if (m.mode === 'flee') { m.fleeT -= dt; if (m.fleeT <= 0) m.mode = m.lastSeen && m.t - m.lastSeenT < 10 ? 'search' : 'stalk'; m.searchList = null; m.t0 = m.t; }
@@ -287,7 +288,9 @@
     m.twitch = Math.max(0, (m.twitch || 0) - dt);
     if (m.twitch <= 0 && Math.random() < dt * 0.35) { m.twitch = 0.35; if (d < 200) G.audio.play('twitch', d, pan); }
     // 잡기
-    if (d < 17 && !p.hidden && m.mode !== 'flee' && !p.dead) {
+    const talk0 = G.game.fac ? G.facility.talking() : G.game.memory ? G.memory.talking() : false; // 중요한 대화 중엔 잡지 않음
+    m.talkGrace = talk0 ? 1.5 : Math.max(0, (m.talkGrace || 0) - dt); const talk = talk0 || m.talkGrace > 0; // 대화가 끝나도 1.5초는 도망칠 틈
+    if (d < 17 && !p.hidden && m.mode !== 'flee' && !p.dead && !W.indoor(p) && !(G.game.fac && G.facility.inRoom && G.facility.inRoom(p)) && !talk) { // 방(집 안)에 있으면 못 잡음
       game.caught(m);
       m.mode = 'flee'; m.fleeT = 6; m.mem.catches++;
     }
@@ -305,8 +308,8 @@
   }
   MN.draw = function (m, ctx, camX, camY, t) {
     if (!m.alive) return;
-    const set = MN.sprites(m.gen), ps = pose(m, G.game.p), K = G.K;
-    const s = ps.crawl ? set.crawl[ps.f] : set.stand[ps.f];
+    const set = MN.sprites(1), ps = pose(m, G.game.p), K = G.K;
+    const s = ps.crawl ? set.crawl[ps.f] : set.stand[ps.f], sw = G.sw(s), sh = G.sh(s); // 고해상도 그림: 반 크기로 찍음
     // 벽 옆에 서면 넓은 몸(다리)이 벽을 파고들어 보임 → 그림만 벽 반대쪽으로 살짝 밀어서 그림 (판정 위치는 그대로)
     const W = G.world, hw = (ps.crawl ? 17 : 13), ty = Math.floor(m.y / TS);
     const solidX = (x) => W.solid(Math.floor(x / TS), ty, 'monster') || W.solid(Math.floor(x / TS), ty - 1, 'monster');
@@ -316,21 +319,21 @@
     else if (R && !L) want = Math.floor((m.x + hw) / TS) * TS - hw - m.x;
     want = Math.max(-TS * 0.6, Math.min(TS * 0.6, want));
     m.ox = (m.ox || 0) + (want - (m.ox || 0)) * 0.25;
-    const X = Math.round((m.x + m.ox) * K - camX - s.width / 2), Y = Math.round(m.y * K - camY - s.height + 3);
+    const X = Math.round((m.x + m.ox) * K - camX - sw / 2), Y = Math.round(m.y * K - camY - sh + 3);
     if (m.pool) { // 오염된 그림자 (바닥에 번진 검은 웅덩이)
       const P = m.pool, k = Math.max(0, Math.min(1, (30 - P.t) / 1.5) * Math.min(1, P.t / 6)), px0 = Math.round(P.x * K - camX), py0 = Math.round(P.y * K - camY);
       for (let i = 0; i < 3; i++) { ctx.fillStyle = `rgba(6,2,10,${0.35 * k})`; ctx.beginPath(); ctx.ellipse(px0, py0, Math.max(0.5, (22 - i * 6) * k + Math.sin(t * 3 + i) * 1.5), Math.max(0.5, (9 - i * 2) * k), 0, 0, 6.283); ctx.fill(); }
     }
     if (m.mode === 'emerge') { // 웅덩이에서 아래부터 솟아오름
-      const q = 1 - m.emT / m.emT0, h = Math.max(1, Math.round(s.height * q));
-      ctx.save(); ctx.beginPath(); ctx.rect(X - 20, Y + s.height - h, s.width + 40, h); ctx.clip();
-      ctx.globalAlpha = 0.5 + q * 0.5; ctx.drawImage(s, X, Y + Math.round((1 - q) * 8)); ctx.restore(); m._eye = null; return;
+      const q = 1 - m.emT / m.emT0, h = Math.max(1, Math.round(sh * q));
+      ctx.save(); ctx.beginPath(); ctx.rect(X - 20, Y + sh - h, sw + 40, h); ctx.clip();
+      ctx.globalAlpha = 0.5 + q * 0.5; ctx.drawImage(s, X, Y + Math.round((1 - q) * 8), sw, sh); ctx.restore(); m._eye = null; return;
     }
-    ctx.save(); if (m.dir < 0) { ctx.translate(X * 2 + s.width, 0); ctx.scale(-1, 1); }
+    ctx.save(); if (m.dir < 0) { ctx.translate(X * 2 + sw, 0); ctx.scale(-1, 1); }
     if (m.mode === 'caged') ctx.globalAlpha = 0.8;
     // 몸 주위 일렁이는 어둠
-    ctx.fillStyle = 'rgba(0,0,0,0.35)'; for (let i = 0; i < 6; i++) ctx.fillRect(X + Math.random() * s.width, Y + Math.random() * s.height, 2, 2);
-    ctx.drawImage(s, X, Y); ctx.restore();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)'; for (let i = 0; i < 6; i++) ctx.fillRect(X + Math.random() * sw, Y + Math.random() * sh, 2, 2);
+    ctx.drawImage(s, X, Y, sw, sh); ctx.restore();
     m._eye = { crawl: ps.crawl, f: ps.f };
   };
   // 어둠을 뚫고 보이는 눈 (빛이 없어도 가까우면 보임)
@@ -340,13 +343,14 @@
     const a = G.clamp(1 - d / 190, 0, 1) * (m.mode === 'chase' ? 1 : 0.75) * (Math.random() < 0.04 ? 0 : 1); // 가끔 깜빡임
     const K = G.K, e = m._eye || {}, dir = m.dir < 0 ? -1 : 1;
     const X = Math.round((m.x + (m.ox || 0)) * K - camX), Y = Math.round(m.y * K - camY);
-    const col = m.gen >= 3 ? `rgba(156,243,255,${a})` : `rgba(255,150,180,${a})`, glow = m.gen >= 3 ? `rgba(156,243,255,${a * 0.25})` : `rgba(255,90,130,${a * 0.25})`;
+    const col = `rgba(255,150,180,${a})`, glow = `rgba(255,90,130,${a * 0.25})`;
     // 그림에 기록해 둔 눈 위치 (좌우 뒤집기 반영)
-    const set = MN.sprites(m.gen), s = e.crawl ? set.crawl[e.f || 0] : set.stand[e.f || 0], pts = (e.crawl ? set.eyes.crawl : set.eyes.stand)[e.f || 0] || [];
-    const X0 = Math.round((m.x + (m.ox || 0)) * K - camX - s.width / 2), Y0 = Math.round(m.y * K - camY - s.height + 3);
-    for (const [ox, oy] of pts) { const ex = dir > 0 ? X0 + ox : X0 + s.width - 1 - ox, ey = Y0 + oy; ctx.fillStyle = glow; ctx.fillRect(ex - 1, ey - 1, 3, 3); ctx.fillStyle = col; ctx.fillRect(ex, ey, 1, 1); }
+    const set = MN.sprites(1), s = e.crawl ? set.crawl[e.f || 0] : set.stand[e.f || 0], pts = (e.crawl ? set.eyes.crawl : set.eyes.stand)[e.f || 0] || [];
+    const sw = G.sw(s), sh = G.sh(s), X0 = Math.round((m.x + (m.ox || 0)) * K - camX - sw / 2), Y0 = Math.round(m.y * K - camY - sh + 3);
+    for (const [ox, oy] of pts) { const ex = dir > 0 ? X0 + ox : X0 + sw - 1 - ox, ey = Y0 + oy; ctx.fillStyle = glow; ctx.fillRect(ex - 1, ey - 1, 3, 3); ctx.fillStyle = col; ctx.fillRect(ex, ey, 1, 1); }
   };
   const sprCache = {};
+  MN.MAXSP = 43; // 사람 걸음 46 · 뛰기 78
   MN.sprites = (gen) => sprCache[gen] || (sprCache[gen] = G.spr.monster(gen));
 
   // ---------------- 어둠 조각 (작은 그림자) ----------------

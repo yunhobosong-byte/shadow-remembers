@@ -41,6 +41,16 @@
   const HOT = ['torch', 'campfire', 'wall', 'door', 'trap', 'lure', 'lamp', 'uvlamp', 'cage', 'bench', 'lab', 'chest', 'bed'];
 
   const canvas = $('game'), ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = false;
+  { // 맵 그림은 두 배 디테일판으로 바꿔 그림 (좌표 · 크기는 예전 그대로)
+    const D = ctx.drawImage.bind(ctx);
+    ctx.drawImage = function (img, a, b, c, d, e, f, g, h) {
+      const n = arguments.length, H = img && img._w ? G.hdOf(img) : null;
+      if (!H) return n === 3 ? D(img, a, b) : n === 5 ? D(img, a, b, c, d) : D(img, a, b, c, d, e, f, g, h);
+      if (n === 3) return D(H, a, b, img.width, img.height);
+      if (n === 5) return D(H, a, b, c, d);
+      return D(H, a * 2, b * 2, c * 2, d * 2, e, f, g, h);
+    };
+  }
   const game = G.game = { p: null, t: 0, day: 1, monster: null, research: {}, log: [], lure: null, traces: [], flares: [], puffs: [], shake: 0, sel: 0, state: 'title' };
 
   // ---------------- 시작 · 저장 ----------------
@@ -55,7 +65,7 @@
     showStory({ ch: '프롤로그', lines: G.story.prologue }, () => newGame2());
   }
   function newGame2() {
-    G.memory.abort();
+    G.memory.abort(); if (G.facility.clearCk) G.facility.clearCk(); // 같은 슬롯에 남은 옛 격리동 체크포인트 지움
     const seed = (Math.random() * 1e9) | 0;
     W.generate(seed);
     game.p = { x: W.spawn.x, y: W.spawn.y, dir: 0, f: 0, hp: 100, food: 100, sanity: 100, sta: 100, lan: { on: true, fuel: 80 }, hidden: false, noise: 0, inv: { wood: 4, fiber: 3, berry: 4, torch: 2 }, bed: { x: W.home.x - 2, y: W.home.y - 2 } };
@@ -75,17 +85,26 @@
     W.restore(s.world);
     Object.assign(game, { p: s.p, t: s.t, day: s.day, research: s.research || {}, log: s.log || [], chest: s.chest || {}, seen: new Set(s.seen || []), seenBiome: s.seenBiome || {}, playT: s.playT || 0, story: Object.assign({ notes: [0], read: {}, ended: false, miss: 0 }, s.story || {}) });
     game.monster = Object.assign(MN.fresh(s.monster.gen), s.monster, { alive: false, mode: 'sleep', path: [] });
+    game.nextGen = !!s.nextGen; // 가둔 뒤 새벽 전에 껐어도 가둔 것은 남음
     if (s.monster.alive && isNight() && !game.story.memPending) { const m = game.monster; m.alive = true; m.mode = 'stalk'; m.t = 0; m.stun = 0; if (!s.monster.x || Math.hypot(s.monster.x - game.p.x, s.monster.y - game.p.y) < 10 * TS) MN.spawn(m, game.p); } // 밤에 껐다 켜도 그것은 그대로 (너무 가까웠으면 조금 떨어진 그림자에서)
     game.p.hidden = false; unstick(game.p, game.p.hideFrom); game.p.hideFrom = null; // 숨은 채 저장했으면 빼냄
     if (game.story.memPending && !game._restoring) { game.nextGen = true; G.memory.begin(); return; } // 회상 도중에 껐으면 회상을 처음부터
+    { // 그것을 한 번도 가두지 않은 세계인데 제4장으로 표시돼 있으면 잘못 남은 표시 (옛 체크포인트가 숲 저장을 덮어쓴 경우) → 숲으로 되돌림
+      const st = game.story, caught = (game.monster.gen || 1) >= 2 || game.nextGen;
+      if (!st.cageN && (st.memDone || st.memPending || st.facPending)) st.cageN = 1; // 예전 저장: 가둔 횟수를 따로 안 셌음
+      if (st.facPending && !st.facDone && !caught) { st.facPending = false; st.memDone = false; G.facility.clearCk(); }
+    }
     if (game.story.facPending && !game._restoring) { start(true); G.facility.begin(G.facility.hasCheckpoint() ? { resume: true } : { rescue: true }); return; } // 제4장 도중
     start();
+    if (needMemory()) setTimeout(() => { if (needMemory() && game.state === 'play') G.memory.begin(); }, 2500); // 가뒀는데 회상을 못 본 저장
   }
+  function needMemory() { const m = game.monster, st = game.story; return !game.memory && !game.fac && !st.memDone && !st.memPending && !st.ended && (m.gen >= 2 || (m.gen === 1 && game.nextGen)); }
   function saveGame() {
-    if (game.memory || game.fac) return; // 회상 · 격리동 세계는 저장하지 않음 (들어가기 전에 지금 세계를 저장해 둠)
+    if (game.fac) { G.facility.autosave(true); return; } // 격리동: 격리동 체크포인트에 지금 자리를 저장
+    if (game.memory) return; // 회상 세계는 저장하지 않음 (들어가기 전에 지금 세계를 저장해 둠)
     const m = game.monster;
     const s = { world: W.diff(), p: game.p, t: game.t, day: game.day, research: game.research, log: game.log.slice(-80), chest: game.chest, seen: Array.from(game.seen), seenBiome: game.seenBiome, story: game.story, playT: game.playT, savedAt: Date.now(),
-      monster: { gen: m.gen, stats: m.stats, mem: m.mem, alive: m.alive && m.mode !== 'caged', x: m.x, y: m.y } };
+      nextGen: !!game.nextGen, monster: { gen: m.gen, stats: m.stats, mem: m.mem, alive: m.alive && m.mode !== 'caged', x: m.x, y: m.y } };
     try { localStorage.setItem(slotKey(game.slot || 1), JSON.stringify(s)); } catch (e) { /* 저장 공간 없음 */ }
   }
   game.save = saveGame;
@@ -108,7 +127,7 @@
     for (let n = 1; n <= SLOT_N; n++) {
       const s = readSlot(n);
       const C = s ? G.story.chapters[s.story && s.story.ended ? 4 : Math.min(4, s.monster.gen)] : null;
-      const info = s ? `${s.day}일째 · ${C.title} ${C.name} · 「그것」을 가둔 횟수 ${s.monster.gen - 1} · 기록 ${(s.story && s.story.notes.length) || 1}/${G.story.notes.length}<br><small>플레이 ${fmtTime(s.playT)} · 마지막 저장 ${fmtDate(s.savedAt)}</small>` : '<span style="color:#5a5466">비어 있음</span>';
+      const info = s ? `${s.day}일째 · ${C.title} ${C.name} · 「그것」을 가둔 횟수 ${(s.story && s.story.cageN) || (s.story && (s.story.memDone || s.story.memPending) ? 1 : 0)} · 기록 ${(s.story && s.story.notes.length) || 1}/${G.story.notes.length}<br><small>플레이 ${fmtTime(s.playT)} · 마지막 저장 ${fmtDate(s.savedAt)}</small>` : '<span style="color:#5a5466">비어 있음</span>';
       const btns = mode === 'new' ? `<button data-new="${n}">${s ? '덮어쓰기' : '여기서 시작'}</button>` : s ? `<button data-load="${n}">불러오기</button> <button data-del="${n}">지우기</button>` : '';
       h += `<div class="slot-row"><div class="sn">슬롯 ${n}</div><div class="si">${info}</div>${btns}</div>`;
     }
@@ -116,7 +135,7 @@
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.load) loadGame(+b.dataset.load);
       if (b.dataset.new) { const n = +b.dataset.new; if (!readSlot(n)) return newGame(n); confirmBox(`슬롯 ${n}의 기록이 지워진다. 새로 시작할까?`, '새로 시작', () => newGame(n), () => openSlots(mode)); }
-      if (b.dataset.del) { const n = +b.dataset.del; confirmBox(`슬롯 ${n}의 기록을 지울까? 되돌릴 수 없다.`, '지우기', () => { localStorage.removeItem(slotKey(n)); refreshTitle(); openSlots(mode); }, () => openSlots(mode)); }
+      if (b.dataset.del) { const n = +b.dataset.del; confirmBox(`슬롯 ${n}의 기록을 지울까? 되돌릴 수 없다.`, '지우기', () => { localStorage.removeItem(slotKey(n)); localStorage.removeItem('shadow-remembers-fac' + n); refreshTitle(); openSlots(mode); }, () => openSlots(mode)); }
     });
   }
   function confirmBox(text, yes, onYes, onNo) {
@@ -125,20 +144,17 @@
   function refreshTitle() {
     const any = latestSlot() > 0;
     $('btn-cont').classList.toggle('hidden', !any); $('btn-load').classList.toggle('hidden', !any);
-    $('btn-memory').classList.toggle('hidden', !memSlot());
     menuSel = 0; menuMark();
   }
   $('btn-new').onclick = () => { if (!latestSlot()) return newGame(1); openSlots('new'); };
   $('btn-load').onclick = () => openSlots('load');
   // 기억을 모두 되찾은 기록이 있으면: 회상만 다시 플레이 (끝나면 그 기록으로 돌아옴, 기록은 바뀌지 않음)
-  function memSlot() { let best = 0, bt = -1; for (let n = 1; n <= SLOT_N; n++) { const s = readSlot(n); if (s && s.story && s.story.memDone && (s.savedAt || 0) > bt) { bt = s.savedAt || 0; best = n; } } return best; }
-  $('btn-memory').onclick = () => { const n = memSlot(); if (!n) return; loadGame(n); G.memory.begin(true); };
   $('btn-ach').onclick = () => game.openAch();
   // 개발용: 주소 끝에 ?dev 를 붙여 열었을 때만 보임 → 회상(스토리 장)을 바로 플레이. 임시 슬롯 0 사용 (목록에 안 나옴)
   const DEV = /[?&]dev\b/.test(location.search) || location.hash === '#dev';
   $('btn-dev').classList.toggle('hidden', !DEV);
   $('btn-dev').onclick = () => { game.slot = 0; newGame2(); saveGame(); G.memory.begin(true); };
-  { const fm = location.search.match(/[?&]floor=(B[1-4]|S|rescue)/); if (DEV && fm) setTimeout(() => { game.slot = 0; newGame2(); game.story.memDone = true; saveGame(); G.facility.begin(fm[1] === 'rescue' ? { rescue: true } : { floor: fm[1] }); }, 300); }
+  { const fm = location.search.match(/[?&]floor=(B[1-4]|S|H[1-4]|rescue)/); if (DEV && fm) setTimeout(() => { game.slot = 0; newGame2(); game.story.memDone = true; saveGame(); G.facility.begin(fm[1] === 'rescue' ? { rescue: true } : { floor: fm[1] }); }, 300); }
   game.ach = (id) => G.ach && G.ach.unlock(id);
   game.openAch = () => panel(G.ach.html(), (e) => { if (e.target.id === 'ach-back') closePanel(); });
   $('btn-cont').onclick = () => loadGame(latestSlot());
@@ -183,16 +199,16 @@
     };
     if (o.lines && o.lines.length) setTimeout(next, 700); else timer = setTimeout(finish, 3200);
   }
-  addEventListener('keydown', (e) => { if (storyQ && game.state === 'story') { e.preventDefault(); storyQ.key(e.code); } });
+  addEventListener('keydown', (e) => { if (storyQ && game.state === 'story' && (e.code === 'Space' || e.code === 'Escape')) { e.preventDefault(); storyQ.key(e.code); } }); // 자막은 스페이스로 넘김 (Esc: 건너뛰기)
   $('story').addEventListener('click', () => { if (storyQ) storyQ.key('Space'); });
 
   // ---------------- 기록 조각 ----------------
-  function tryNote(chance) {
+  function tryNote(chance, fixed) { // fixed: 정해진 기록 번호 (무월리 상자)
     const S = game.story, ch = game.chapter();
-    const idx = G.story.notes.findIndex((n, k) => !S.notes.includes(k) && n.ch <= ch);
+    const idx = fixed != null ? (S.notes.includes(fixed) ? -1 : fixed) : G.story.notes.findIndex((n, k) => !S.notes.includes(k) && n.ch <= ch && n.vil == null);
     if (idx < 0) return false;
-    if (Math.random() > chance && S.miss < 2) { S.miss++; return false; } // 너무 오래 안 나오지 않게
-    S.miss = 0; S.notes.push(idx);
+    if (fixed == null && Math.random() > chance && S.miss < 2) { S.miss++; return false; } // 너무 오래 안 나오지 않게
+    if (fixed == null) S.miss = 0; S.notes.push(idx);
     if (S.notes.length >= 10) game.ach('notes10'); if (S.notes.length >= G.story.notes.length) game.ach('notesAll');
     const back = S.taken && S.taken[idx]; if (back) delete S.taken[idx];
     popup(back ? '되찾은 기록' : '기록 조각', '#e8c35a'); G.audio.play('pick');
@@ -202,7 +218,9 @@
   }
   function openNote(idx, back) {
     const n = G.story.notes[idx]; game.story.read[idx] = 1;
-    panel(`<h2>기록 조각 <span class="cost">${game.story.notes.length}/${G.story.notes.length}</span></h2><div class="note"><div class="nt">${n.title}</div><div class="tx">${n.text}</div><div class="fr">${n.from}</div></div>${back ? '<div class="menu-col" style="width:180px"><button id="n-back">목록으로</button></div>' : ''}`, (e) => { if (e.target.id === 'n-back') openJournal('notes'); });
+    panel(`<h2>기록 조각 <span class="cost">${game.story.notes.length}/${G.story.notes.length}</span></h2><div class="note-paper" id="note-paper"><div class="nt">${n.title}</div></div>${back ? '<div class="menu-col" style="width:180px"><button id="n-back">목록으로</button></div>' : ''}`, (e) => { if (e.target.id === 'n-back') openJournal('notes'); });
+    const put = () => { const host = $('note-paper'); if (!host) return; const old = host.querySelector('canvas'); if (old) old.remove(); const cv = G.evidence.notePaper(n, idx); cv.style.width = Math.min(cv.width / cv._hd * 1.25, 580) + 'px'; host.appendChild(cv); };
+    put(); if (!G.evidence.fontsReady() && document.fonts) document.fonts.load('27px NanumPen').then(put, () => {}); // 손글씨 글꼴이 늦게 오면 다시 그림
     G.audio.play('ui');
   }
 
@@ -336,7 +354,7 @@
     }
     W.dirty = true;
   }
-  game._fx = { fallTree, breakRock, growTrees }; // 시험용
+  game._fx = { fallTree, breakRock, growTrees, reclaim, placeItem }; // 시험용
   game.puff = function (x, y) { for (let i = 0; i < 6; i++) game.puffs.push({ x, y, vx: (Math.random() - 0.5) * 30, vy: -Math.random() * 25, t: 0.6 }); };
   game.hurt = function () { G.audio.play('hurt'); game.flash = 0.4; };
   game.caught = function (m) {
@@ -348,7 +366,21 @@
     if (can.length) { lost = G.pick(Math.random, can); S.notes = S.notes.filter((k) => k !== lost); (S.taken = S.taken || {})[lost] = 1; delete S.read[lost]; }
     m.stats.speed += 2; m.stats.stalk += 1.5; m.stats.see += 6; m.stats.hear += 8; m.stats.tol = Math.min(0.88, m.stats.tol + 0.03);
     game.journal('!그것이 너를 만질 때마다 네 기억을 먹고 조금 더 영리해진다.', true);
-    p.hp = 0; die(lost === null ? -1 : lost); // 닿으면 그대로 끝
+    p.hp = 0;
+    const slot = game.slot || 1, sv = readSlot(slot);
+    if (!sv) return die(lost === null ? -1 : lost); // 저장이 없으면 예전처럼 잠자리에서
+    // 닿으면 끝 → 마지막 저장에서 다시. 빼앗긴 기억과 영리해진 그것은 저장에도 남김
+    Object.assign(sv.story, { notes: S.notes, taken: S.taken, read: S.read, caughtN: S.caughtN });
+    Object.assign(sv.monster, { stats: m.stats, mem: m.mem });
+    try { localStorage.setItem(slotKey(slot), JSON.stringify(sv)); } catch (e) { /* 저장 공간 없음 */ }
+    game.dying = true; closePanel(); fadeOut();
+    setTimeout(() => banner('그것이 너의 기억을 삼켰다', '남은 것은 숨만 쉬는 빈 껍데기뿐', true), 400);
+    setTimeout(() => {
+      game.dying = false; loadGame(slot);
+      const nm = game.monster; if (nm.alive) { nm.mode = 'flee'; nm.fleeT = 8; } // 살아나자마자 또 잡히지 않게 잠깐 물러남
+      game.journal('!껍데기가 다시 눈을 떴다. 마지막으로 적어 둔 곳에서. …무엇을 잃었는지조차 떠오르지 않는다.', true);
+      setTimeout(() => banner('껍데기가 눈을 떴다', '마지막으로 적어 둔 곳에서', true), 600);
+    }, 3200);
   };
   // 그것이 잡아먹은 사람의 목소리를 흉내 냄: 소리가 나는 쪽(좌우)에 흐릿한 자막
   let voiceTimer = null, lastVoice = -1;
@@ -382,6 +414,8 @@
     }), 1200);
   };
   // 제4장이 끝나면: 지금 세계 저장의 이야기만 바꿔 적고 처음 화면으로
+  addEventListener('pagehide', () => { if (game.state === 'play' || game.state === 'story') { if (game.fac) G.facility.autosave(true); else if (!game.memory && !game.dying) saveGame(); } }); // 창을 닫거나 새로고침할 때 저장
+  game.facMark = function () { const n = game.slot || 1; let sv = null; try { sv = JSON.parse(localStorage.getItem(slotKey(n))); } catch (e) { sv = null; } if (sv && sv.story && !sv.story.facPending) { Object.assign(sv.story, { facPending: true, memDone: true, memPending: false }); sv.savedAt = Date.now(); try { localStorage.setItem(slotKey(n), JSON.stringify(sv)); } catch (e) { /* 무시 */ } } };
   game.facDone = function () {
     const n = game.slot || 1; let sv = null; try { sv = JSON.parse(localStorage.getItem(slotKey(n))); } catch (e) { sv = null; }
     if (sv && sv.story) { Object.assign(sv.story, { facPending: false, facDone: true, ended: true }); sv.savedAt = Date.now(); try { localStorage.setItem(slotKey(n), JSON.stringify(sv)); } catch (e) { /* 무시 */ } }
@@ -389,15 +423,16 @@
   };
   game.unhide = function (dragged) { const p = game.p; if (dragged) p.nearHid = false; leaveHide(); if (dragged) { game.journal('!숨어 있던 곳에서 끌려 나왔다!'); G.audio.play('scream'); game.shake = 4; } };
   game.captured = function (m, cx, cy) {
-    game.journal(`해냈다! 「그것」을 빛 감옥에 가뒀다. (${m.gen}번째)`);
+    game.story.cageN = (game.story.cageN || 0) + 1;
+    game.journal(`해냈다! 「그것」을 빛 감옥에 가뒀다. (${game.story.cageN}번째)`);
     game.journal('…감옥 안의 몸이 빛에 타들어 간다. 하지만 어딘가의 그림자가 검게 번지는 소리가 들린다.');
     G.audio.play('growl', 0, 0);
     game.capturedGen = m.gen;
     if (m.gen <= 3) game.ach('gen' + m.gen); if (m.gen === 1 && !game.story.caughtN) game.ach('untouched');
     game.nextGen = true; // 새벽에 오염된 그림자에서 다시 일어섬
-    const mem = G.story.memories[m.gen];
-    if (mem) setTimeout(() => showStory({ ch: '돌아온 기억', lines: mem }, () => {
-      if (m.gen === 3 && !game.story.ended) G.memory.begin(); // 무월리에 처음 들어온 날을 직접 걷는다
+    const S = game.story, first = !S.memDone && !S.memPending && !S.ended; // 처음 가두면 기억이 한꺼번에 돌아오고 바로 회상
+    if (first) setTimeout(() => showStory({ ch: '돌아온 기억', lines: [].concat(G.story.memories[1], G.story.memories[2], G.story.memories[3]) }, () => {
+      if (!game.story.memDone && !game.story.ended) G.memory.begin(); // 무월리에 처음 들어온 날을 직접 걷는다
     }), 1800);
   };
   function die(lost) { // lost: 그것에게 잡혔을 때 빼앗긴 기록 번호 (-1: 빼앗길 기록이 없었음, undefined: 굶주림·어둠으로 쓰러짐)
@@ -554,7 +589,7 @@
   // ---------------- 마우스로 놓기 ----------------
   const PLACE_R = 3.2; // 놓을 수 있는 거리 (칸)
   const mouse = game.mouse = { cx: 0, cy: 0, on: false, moved: -1e9, click: false };
-  function canvasXY(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * canvas.width / r.width, y: (e.clientY - r.top) * canvas.height / r.height }; }
+  function canvasXY(e) { const r = canvas.getBoundingClientRect(); return { x: (e.clientX - r.left) * G.VW / r.width, y: (e.clientY - r.top) * G.VH / r.height }; }
   canvas.addEventListener('mousemove', (e) => { const q = canvasXY(e); mouse.cx = q.x; mouse.cy = q.y; mouse.on = true; mouse.moved = performance.now(); });
   canvas.addEventListener('mouseleave', () => { mouse.on = false; });
   canvas.addEventListener('mousedown', (e) => { if (e.button === 2) { const q = canvasXY(e); mouse.cx = q.x; mouse.cy = q.y; mouse.on = true; mouse.moved = performance.now(); mouse.rclick = true; return; } if (e.button !== 0) return; const q = canvasXY(e); mouse.cx = q.x; mouse.cy = q.y; mouse.on = true; mouse.moved = performance.now(); mouse.click = true; });
@@ -582,7 +617,9 @@
     if (f.far) { game.journal('!너무 멀다. 더 가까이 가서 놓자.'); return; }
     if (!W.inside(f.x, f.y) || W.ot(f.x, f.y) || W.ground_(f.x, f.y) === W.GR.water) { game.journal('여기에는 놓을 수 없다 (빈 땅이어야 함).'); return; }
     if (blocksMe(f, t)) { game.journal('내 몸과 겹치는 자리에는 놓을 수 없다.'); return; }
-    W.place(f.x, f.y, t); p.inv[id]--; noiseT = 0.6; G.audio.play('build');
+    W.place(f.x, f.y, t);
+    const st = p.stash && p.stash[id]; if (st) { while (st.length > p.inv[id]) st.shift(); if (st.length) Object.assign(W.data.get(W.idx(f.x, f.y)) || {}, st.pop()); } // 회수했던 것이면 남은 연료 · 내구도 그대로
+    p.inv[id]--; noiseT = 0.6; G.audio.play('build');
     if (id === 'campfire') game.ach('fire'); if (id === 'wall') G.ach.count('wall', 1, 10, 'wall10');
     if (id === 'bed') { p.bed = { x: f.x, y: f.y }; game.journal('이제 쓰러지면 이 침대에서 깨어난다.'); }
     buildHot();
@@ -608,8 +645,10 @@
         if (d.id === 'minewall' && Math.random() < 0.15) { add('scrap', 1); popup('녹슨 쇳조각 — 고철 +1', '#c8b890'); } // 갱도 벽에 박힌 옛 공구 · 레일 조각
         // 상자에는 아직 못 찾은 기록이 있으면 반드시 들어 있음. 이 장의 기록을 다 모았으면 알려 줌
         if (d.loot && dt.drop) { add('oil', 3); add('scrap', 4); add('berry', 5); add('fiber', 3); add('powder', 2); add('copper', 1); if (game.story.drop) game.story.drop.open = true; game.journal('관리청 보급 상자. 기름 3 · 고철 4 · 열매 5 · 섬유 3 · 화약 2 · 구리 1. 안쪽에 인쇄된 글씨: 「봉쇄선 안 인원에게 — 불을 유지할 것.」', true); }
-        if (d.loot) { if (!tryNote(1)) popup(game.story.ended ? '빈 상자' : '이 장의 기록은 다 찾았다 — 「그것」을 가둬라', '#b8a27a'); }
-        else if (d.id === 'scrap') tryNote(0.12);
+        const vil = W.inVillage(tg.x, tg.y) && W.village; // 무월리 안: 내가 넣은 쪽지만 (집마다 정해진 것), 그 밖엔 없음
+        if (d.loot && vil) { const hk = vil.houses.findIndex((h) => tg.x >= h.x0 && tg.x < h.x0 + h.w && tg.y >= h.y0 && tg.y < h.y0 + h.h), ni = G.story.notes.findIndex((n) => n.vil === hk); if (ni < 0 || !tryNote(1, ni)) popup('빈 상자', '#b8a27a'); }
+        else if (d.loot) { if (!tryNote(1)) popup(game.story.ended ? '빈 상자' : '이 장의 기록은 다 찾았다 — 「그것」을 가둬라', '#b8a27a'); }
+        else if (d.id === 'scrap' && !vil) tryNote(0.12);
         game.journal(`+ ${Object.keys(d.drop).map((k) => NAMES[k] + ' ' + d.drop[k]).join(', ')}`);
         if (d.id === 'gold') game.ach('gold');
         if (d.id === 'berry') { W.data.set(i, { empty: true, day: game.day }); }
@@ -682,7 +721,9 @@
   // 설치한 것 다시 거두기 (들어간 연료는 사라짐 · 상자 속 물건은 그대로 보관됨)
   function reclaim(x, y, d) {
     const p = game.p;
-    if (d.id === 'cage' && game.monster.mode === 'caged') { game.journal('!그것이 갇혀 있는 빛 감옥은 거둘 수 없다.'); return; }
+    const dt = W.data.get(W.idx(x, y));
+    if (d.id === 'cage' && (game.monster.mode === 'caged' || (dt && dt.used))) { popup('그것이 들어갔던 빛 감옥은 거둘 수 없다', '#c86060'); game.journal('!그것이 들어갔던 빛 감옥은 거둘 수 없다. 그을린 빛살이 바닥에 박혀 있다.'); return; }
+    if (dt && (d.fuel || d.bhp)) { const keep = {}; if (d.fuel) keep.fuel = dt.fuel || 0; if (d.bhp && dt.hp != null) keep.hp = dt.hp; ((p.stash = p.stash || {})[d.id] = p.stash[d.id] || []).push(keep); } // 게이지는 회수해도 그대로
     W.remove(x, y); add(d.id, 1); G.audio.play('build'); game.puff((x + 0.5) * TS, (y + 0.5) * TS);
     if (d.id === 'bed' && p.bed && p.bed.x === x && p.bed.y === y) p.bed = { x: W.home.x - 2, y: W.home.y - 2 };
     popup(`${d.name} 회수`, '#e8d8a0'); buildHot();
@@ -734,9 +775,11 @@
       h += `</div>`;
     }
     h += `</div><div class="inv-tip" id="inv-tip">${total ? '물건 위에 마우스를 올리면 설명이 나온다.' : '가방이 비어 있다.'}</div>`;
+    if (game.fac && G.facility.invHTML) h += G.facility.invHTML();
     panel(h, (e) => {
       const s = e.target.closest('.inv-slot'); if (!s) return; const id = s.dataset.id; if (!(p.inv[id] > 0)) return;
       if (id === 'smoke') { if (game.fac && G.facility.useSmoke && G.facility.useSmoke()) { closePanel(); return; } popup('아직 피울 때가 아니다 — 붉은 연기는 부를 사람이 있을 때 쓴다', '#c8a890'); return; }
+      if (game.fac) { popup('여기서는 쓸 수 없다. 잘 간직해 두자.', '#c8a890'); return; }
       if (id === 'berry' || id === 'meal') { p.inv[id]--; p.food = Math.min(100, p.food + (id === 'meal' ? 45 : 14)); G.audio.play('eat'); hudT = 0; hud(); openInventory(); return; }
       if (id === 'spear' || (W.BUILD_ID[id] != null && HOT.includes(id))) { if (!(id === 'spear' && p.spearOut)) selectItem(id); closePanel(); }
     });
@@ -759,7 +802,7 @@
     let h = `<h2>연구대</h2><div class="sub">그것의 흔적 ${game.p.inv.trace || 0}개 — 덫에 걸리거나, 찔리거나, 자외선에 탈 때 떨어뜨린다.</div>`;
     RESEARCH.forEach((r, i) => { const done = game.research[r.id]; h += `<div class="row"><div class="nm">${r.name}<br><span class="cost">${r.desc}</span></div><div class="cost">흔적 ${r.cost}</div><button data-r="${i}" ${done || (game.p.inv.trace || 0) < r.cost ? 'disabled' : ''}>${done ? '완료' : '연구'}</button></div>`; });
     const m = game.monster;
-    h += `<h2 style="margin-top:14px">그것에 대해 아는 것 (가둔 횟수 ${m.gen - 1})</h2><div class="sub">빛을 견디는 정도 ${Math.round(m.stats.tol * 100)}% · 덫에 걸린 횟수 ${m.mem.traps} · 미끼에 속은 횟수 ${m.mem.lures} · 부순 벽 ${m.mem.breaks} · 나를 잡은 횟수 ${m.mem.catches}</div>`;
+    h += `<h2 style="margin-top:14px">그것에 대해 아는 것 (가둔 횟수 ${game.story.cageN || 0})</h2><div class="sub">빛을 견디는 정도 ${Math.round(m.stats.tol * 100)}% · 덫에 걸린 횟수 ${m.mem.traps} · 미끼에 속은 횟수 ${m.mem.lures} · 부순 벽 ${m.mem.breaks} · 나를 잡은 횟수 ${m.mem.catches}</div>`;
     panel(h, (e) => { const b = e.target.closest('button[data-r]'); if (!b) return; const r = RESEARCH[+b.dataset.r]; if ((game.p.inv.trace || 0) < r.cost) return; game.p.inv.trace -= r.cost; game.research[r.id] = true; game.journal(`연구 완료: ${r.name} — ${r.desc}`); G.audio.play('build'); buildHot(); openLab(); });
   }
   function openChest() {
@@ -862,7 +905,7 @@
     panel(h, (e) => { const t = e.target.closest('[data-tab]'); if (t) return openJournal(t.dataset.tab); const r = e.target.closest('[data-note]'); if (r) openNote(+r.dataset.note, true); });
   }
   function openMenu() {
-    panel(`<h2>멈춤</h2><div class="sub">${G.story.chapters[game.chapter()].title} ${G.story.chapters[game.chapter()].name} · ${game.day}일째 · ${W.BIOME[game.biome || 0]} · 「그것」을 가둔 횟수 ${game.monster.gen - 1} · 슬롯 ${game.slot || 1} · 플레이 ${fmtTime(game.playT)}</div><div class="menu-col"><button id="m-back">계속하기</button><button id="m-save">저장하기</button><button id="m-help">조작법</button><button id="m-opt">설정</button><button id="m-title">저장하고 처음 화면으로</button></div>`, (e) => {
+    panel(`<h2>멈춤</h2><div class="sub">${G.story.chapters[game.chapter()].title} ${G.story.chapters[game.chapter()].name} · ${game.day}일째 · ${W.BIOME[game.biome || 0]} · 「그것」을 가둔 횟수 ${game.story.cageN || 0} · 슬롯 ${game.slot || 1} · 플레이 ${fmtTime(game.playT)}</div><div class="menu-col"><button id="m-back">계속하기</button><button id="m-save">저장하기</button><button id="m-help">조작법</button><button id="m-opt">설정</button><button id="m-title">저장하고 처음 화면으로</button></div>`, (e) => {
       if (e.target.id === 'm-back') closePanel();
       if (e.target.id === 'm-save') { if (game.fac) { popup('격리동에서는 층에 들어설 때마다 자동 저장된다', '#b8a27a'); closePanel(); return; } if (game.memory) { popup('기억 속에서는 저장할 수 없다 — 회상이 끝나면 자동 저장', '#b8a27a'); closePanel(); return; } saveGame(); popup('저장됨'); closePanel(); }
       if (e.target.id === 'm-help') openHelp();
@@ -905,7 +948,8 @@
     requestAnimationFrame(frame);
     const dt = Math.min(0.05, (now - last) / 1000); last = now;
     G.audio.music(game.state === 'play' ? (isNight() ? 'night' : 'day') : game.state === 'title' ? 'day' : null, dt); // 배경음악
-    if (game.state === 'play') step(dt);
+    if (game.state === 'play' && !game.dying) step(dt);
+    { let cp = $('compass'); if (!cp) { cp = document.createElement('div'); cp.id = 'compass'; cp.innerHTML = '<b class="n">북</b><b class="w">서</b><i></i><b class="e">동</b><b class="s">남</b>'; document.body.appendChild(cp); } cp.classList.toggle('hidden', game.state !== 'play'); } // 화면 위 가운데 방위 (위가 북)
     render(now / 1000);
     if (game.state === 'play') drawPopups(game.panel ? 0 : dt);
     I.end();
@@ -930,7 +974,7 @@
   }
   function showLine(who, col, text, dur, sys) {
     const el = $('mdlg'); el.querySelector('.who').textContent = who; el.querySelector('.who').style.color = col;
-    el.querySelector('.tx').textContent = text; el.querySelector('.nx').textContent = '▼ Enter · 클릭'; el.className = sys ? 'sys' : ''; thinkT = 1; game.bubbleSrc = game.p;
+    el.querySelector('.tx').textContent = text; el.querySelector('.nx').textContent = '▼ Space · 클릭'; el.className = sys ? 'sys' : ''; thinkT = 1; game._thinkAt = performance.now(); game.bubbleSrc = game.p;
   }
   // 자막 상자를 클릭하면 다음 줄로 (회상 · 지금 둘 다)
   $('mdlg').addEventListener('mousedown', (e) => { e.stopPropagation(); if (game.memory) G.memory._clickNext = true; else if (game.fac) G.facility._clickNext = true; else game._thinkNext = true; });
@@ -939,12 +983,24 @@
     const text = G.story.thoughts[key] || key; if (G.story.thoughts[key]) { if (S.th[key]) return; S.th[key] = 1; }
     thinkQ.push(['나', '#c8b89a', text]);
   };
+  // 쫓기는 중 같은 긴박한 순간: 자막은 2초 뒤 저절로 꺼짐
+  game.urgent = function () {
+    const p = game.p, m = game.monster;
+    if (m && m.alive && p && (m.mode === 'chase' || m.mode === 'break') && Math.hypot(m.x - p.x, m.y - p.y) < 300) return true;
+    if (game.fac && G.facility.urgent && G.facility.urgent()) return true;
+    return false;
+  };
+  game.autoSkip = function (at, el) { // 긴박하면 true (2초 지남) · 안내 문구도 바꿈
+    const u = game.urgent(); if (el) { const nx = el.querySelector('.nx'); const t = u ? '▼ 2초 뒤 자동' : '▼ Space · 클릭'; if (nx && nx.textContent !== t) nx.textContent = t; }
+    return u && performance.now() - (at || 0) > 2000;
+  };
   function radioSay(lines) { for (const l of lines) thinkQ.push(['무전 ─ 지지직', '#7fb0a0', l, true]); }
   function storyTick(dt) {
     const p = game.p, m = game.monster, S = game.story;
     // 대사 줄 (한 번에 하나, 패널이 열려 있으면 기다림)
-    if (thinkT > 0) { if (I.hit('Enter') || game._thinkNext) { game._thinkNext = false; thinkT = 0; $('mdlg').classList.add('hidden'); } } // 직접 넘길 때까지 그대로
-    else if (thinkQ.length && !game.panel && game.state === 'play') { const [w, c, t, radio] = thinkQ.shift(); showLine(w, c, t, Math.max(3.2, t.length * 0.085), false); if (radio) G.audio.play('bleep', 0, 0); }
+    if (thinkT > 0 && performance.now() - (game._thinkAt || 0) < 1000) { game._thinkNext = false; I.pressed.Space = false; game.autoSkip(game._thinkAt, $('mdlg')); } // 뜬 지 1초가 지나야 넘길 수 있음
+    else if (thinkT > 0) { if (I.hit('Space') || game._thinkNext || game.autoSkip(game._thinkAt, $('mdlg'))) { I.pressed.Space = false; game._thinkNext = false; thinkT = 0; $('mdlg').classList.add('hidden'); } } // 직접 넘길 때까지 그대로
+    else if (thinkQ.length && !game.panel && game.state === 'play') { const [w, c, t, radio] = thinkQ.shift(); showLine(w, c, t, Math.max(3.2, t.length * 0.085), false); if (radio) { game.bubbleSrc = null; G.audio.play('bleep', 0, 0); } } // 무전은 말풍선 없이 늘 아래 검은 자막
     game._stT = (game._stT || 0) - dt; if (game._stT > 0) return; game._stT = 0.5;
     const tx = Math.floor(p.x / TS), ty = Math.floor(p.y / TS), V = W.village;
     // 마을 발견
@@ -988,7 +1044,7 @@
     if (G.evidence && G.evidence.open) return; // 사진·발자국 확대 중엔 멈춤
     const p = game.p, m = game.monster;
     if (game.memory) { if (I.hit('Escape')) { if (game.panel) closePanel(); else openMenu(); } if (!game.panel) memStep(dt); return; }
-    if (game.fac) { if (I.hit('Escape')) { if (game.panel) { if (!G.facility.modal) closePanel(); } else openMenu(); } if (!game.panel) G.facility.step(dt); return; }
+    if (game.fac) { if (I.hit('Escape')) { if (game.panel) { if (!G.facility.modal) closePanel(); } else openMenu(); } if ((I.hit('Tab') || I.hit('KeyI')) && !G.facility.modal) { if (game.panel && game._invOpen) closePanel(); else if (!game.panel) openInventory(); I.pressed.Tab = I.pressed.KeyI = false; } if (!game.panel) G.facility.step(dt); return; }
     if (I.hit('Escape')) { if (game.panel) closePanel(); else openMenu(); }
     if (I.hit('KeyJ')) { if (game.panel) closePanel(); else openJournal(); }
     if (I.hit('KeyM')) { if (game.panel) closePanel(); else openMap(); }
@@ -1009,9 +1065,10 @@
     for (const f of game.flares) f.t -= dt; game.flares = game.flares.filter((f) => f.t > 0);
     // 빛 목록
     const lights = W.lights().map((s) => Object.assign(s, { flick: true }));
-    if (p.lan.on && p.lan.fuel > 0 && !p.hidden) lights.push({ x: p.x, y: p.y - 8, r: (game.research.lantern ? 5.6 : 4.3) * TS * (p.lan.fuel < 10 ? 0.7 + Math.random() * 0.2 : 1), col: [255, 190, 110], flick: true, k: 0.95, hand: true });
+    const bob = p.f ? 0 : G.breathBob(0.5); // 가만히 서 있을 때: 숨에 맞춰 빛이 1~2px 오르내림
+    if (p.lan.on && p.lan.fuel > 0 && !p.hidden) lights.push({ x: p.x, y: p.y - 8 - bob, r: (game.research.lantern ? 5.6 : 4.3) * TS * (1 + bob * 0.012) * (p.lan.fuel < 10 ? 0.7 + Math.random() * 0.2 : 1), col: [255, 190, 110], flick: true, k: 0.95, hand: true });
     if (game.inMine && Math.abs(p.y - W.cave.y * TS) < 30 * TS) lights.push({ x: (W.cave.x + 0.5) * TS, y: (W.cave.y + 1.2) * TS, r: 3.6 * TS, col: [190, 200, 210], k: night ? 0.35 : 0.75 }); // 갱구로 바깥 빛이 새어 듦
-    lights.push({ x: p.x, y: p.y - 6, r: 1.3 * TS, k: 0.5, vis: true }); // 내 주변만 아주 살짝 (보이게만, 어둠 판정엔 안 셈)
+    if (!p.hidden) lights.push({ x: p.x, y: p.y - 6, r: 1.3 * TS, k: 0.5, vis: true }); // 내 주변만 아주 살짝 (보이게만, 어둠 판정엔 안 셈)
     for (const f of game.flares) lights.push({ x: f.x, y: f.y, r: 8 * TS * Math.min(1, f.t / 4), col: [255, 90, 70], flick: true, k: 1 });
     { const D = game.story.drop; if (D && !D.open) lights.push({ x: (D.x + 0.5) * TS, y: (D.y + 0.2) * TS, r: 2.6 * TS, col: [255, 70, 50], flick: true, k: 0.9, vis: true }); } // 보급 상자 붉은 연막
     if (game.ghost) { const g = game.ghost; g.t -= dt; g.vx += (Math.random() - 0.5) * 8 * dt; g.vy += (Math.random() - 0.5) * 8 * dt; g.vx *= 0.98; g.vy *= 0.98; g.x += g.vx * dt; g.y += g.vy * dt; lights.push({ x: g.x, y: g.y, r: 3.2 * TS, col: [255, 190, 110], flick: true, k: 0.85, vis: true }); } // 누군가의 등불
@@ -1072,8 +1129,8 @@
     game.playT = (game.playT || 0) + dt;
     if (!p.hidden && !freeAt(p.x, p.y)) unstick(p); // 무엇이 발밑에 놓여 끼었으면 빠져나옴
     const lights = W.lights().map((s) => Object.assign(s, { flick: true }));
-    if (p.lan.on) lights.push({ x: p.x, y: p.y - 8, r: 4.3 * TS, col: [255, 190, 110], flick: true, k: 0.95, hand: true });
-    lights.push({ x: p.x, y: p.y - 6, r: 1.3 * TS, k: 0.5, vis: true });
+    { const bob = p.f ? 0 : G.breathBob(0.5); if (p.lan.on) lights.push({ x: p.x, y: p.y - 8 - bob, r: 4.3 * TS * (1 + bob * 0.012), col: [255, 190, 110], flick: true, k: 0.95, hand: true }); }
+    if (!p.hidden) lights.push({ x: p.x, y: p.y - 6, r: 1.3 * TS, k: 0.5, vis: true });
     G.memory.lights(lights);
     if (m.alive) for (const s of lights) { if (s.r < 2 * TS) continue; const dm = Math.hypot(s.x - m.x, s.y - m.y); if (dm < 9 * TS && Math.random() < 0.22 * (1 - dm / (9 * TS)) + 0.04) s.k = (s.k || 1) * (0.55 + Math.random() * 0.3); }
     G.light.set(lights);
@@ -1114,6 +1171,7 @@
   }
   // 가둔 그것은 빛에 타 재가 되고, 오염된 그림자에서 같은 것이 다시 일어섬 (한 놈 · 기억과 배운 것 전부 그대로)
   function nextGeneration() {
+    if (needMemory()) { G.memory.begin(); return; } // 가뒀는데 회상이 아직이면 먼저 회상
     const old = game.monster, nm = MN.fresh(old.gen + 1);
     for (const k in nm.stats) nm.stats[k] = Math.max(nm.stats[k], old.stats[k]);
     nm.mem = JSON.parse(JSON.stringify(old.mem)); nm.mem.said = Object.assign({}, old.mem.said);
@@ -1126,6 +1184,7 @@
 
   // ---------------- 그리기 ----------------
   function render(t) {
+    ctx.setTransform(G.SS, 0, 0, G.SS, 0, 0); ctx.imageSmoothingEnabled = false; G.hdBudget = 160000; // 이번 프레임에 두 배판으로 바꿀 수 있는 양 // 좌표는 640×360 기준, 실제로는 두 배로 찍힘
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, G.VW, G.VH);
     if (game.state !== 'play') { titleBG(t); return; }
     const p = game.p, m = game.monster, K = G.K, RS = G.RS;
@@ -1162,7 +1221,7 @@
     // 놓을 자리 미리 보기
     const id = HOT[game.sel];
     game.cam = { x: camX, y: camY }; placeBubble();
-    const hold = (p.inv[id] || 0) > 0 && !p.hidden && !game.panel && !p.spearOut; canvas.style.cursor = hold || (p.spearOut && !p.hidden) ? 'crosshair' : '';
+    const hold = (p.inv[id] || 0) > 0 && !p.hidden && !game.panel && !p.spearOut; { const cu = hold || (p.spearOut && !p.hidden) ? G.CUR.cross : ''; if (canvas._cu !== cu) { canvas._cu = cu; canvas.style.cursor = cu; } }
     if (hold) { const f = placeTarget(p, mouseActive()); const ok = placeOK(f); ctx.strokeStyle = ok ? 'rgba(232,195,90,0.8)' : 'rgba(200,60,60,0.8)'; ctx.strokeRect(f.x * RS - camX + 0.5, f.y * RS - camY + 0.5, RS - 1, RS - 1); }
     // 어둠
     // 회상(과거)은 아직 세상이 멀쩡하던 때: 낮은 맑고 밝게, 안개는 밤에만 옅게
@@ -1180,7 +1239,7 @@
     const near = m.alive && m.mode !== 'caged' ? G.clamp(1 - Math.hypot(m.x - p.x, m.y - p.y) / 130, 0, 1) : 0;
     if (near > 0) {
       for (let i = 0; i < near * 260; i++) { ctx.fillStyle = Math.random() < 0.5 ? `rgba(255,255,255,${0.12 * near})` : `rgba(0,0,0,${0.4 * near})`; ctx.fillRect(Math.random() * G.VW, Math.random() * G.VH, 1 + (Math.random() * 2 | 0), 1); }
-      if (Math.random() < near * 0.25) { const y = Math.random() * G.VH | 0, h = 2 + (Math.random() * 10 | 0); ctx.drawImage(canvas, 0, y, G.VW, h, (Math.random() - 0.5) * 24 * near, y, G.VW, h); }
+      if (Math.random() < near * 0.25) { const y = Math.random() * G.VH | 0, h = 2 + (Math.random() * 10 | 0); ctx.drawImage(canvas, 0, y * G.SS, G.VW * G.SS, h * G.SS, (Math.random() - 0.5) * 24 * near, y, G.VW, h); }
     }
     // 정신력이 낮으면 화면 가장자리가 어둡게 일렁임
     const san = p.sanity / 100;
@@ -1192,10 +1251,11 @@
     $('vignette').style.boxShadow = `inset 0 0 ${80 + game.danger * 120}px ${game.danger * 60}px rgba(90,0,0,${game.danger * 0.75})` + (dk ? `, inset 0 0 ${120 + dk * 160}px ${40 + dk * 120}px rgba(8,0,14,${(0.6 + dk * 0.35).toFixed(2)})` : '');
   }
   function drawPlayer(p, camX, camY) {
+    G.cold = game.fac ? G.facility.cold() : game.t >= DUSK + 10 || (!game.memory && W.biome(Math.floor(p.x / TS), Math.floor(p.y / TS)) === 2); // 추운 밤 · 눈밭 · 바깥 밤: 입김
     const K = G.K, set = game.fac ? G.facility.playerSprite(p.lan.on) : game.memory ? G.memory.playerSprite(p.lan.on) : p.lan.on && p.lan.fuel > 0 ? G.spr.player : G.spr.playerDark, s = set[p.dir][p.f ? 1 + (Math.floor(p.f) % G.spr.WALK_N) : 0];
     const back = p.spearOut && (p.dir === 1 || p.dir === 6 || p.dir === 7) && !game.stabT; // 등을 보일 땐 창이 몸 앞(가려짐)
     if (back) drawSpear(p, camX, camY);
-    ctx.drawImage(s, Math.round(p.x * K - camX - 12), Math.round(p.y * K - camY - 30));
+    G.drawChar(ctx, s, Math.round(p.x * K - camX - 12), Math.round(p.y * K - camY - 30), !p.f && !game.stabT, 0.5);
     if (p.spearOut && !back && !p.hidden) drawSpear(p, camX, camY);
   }
   // 손에 든 창: 평소엔 비스듬히 세워 들고, 찌를 때는 겨눈 방향으로 쭉 뻗음
@@ -1271,7 +1331,7 @@
     ctx.globalCompositeOperation = 'source-over';
     // 모닥불 · 앉아 있는 나
     const cf = G.spr.campfire[1 + (Math.floor(t * 8) % 2)]; ctx.drawImage(cf, Math.round(fx - cf.width / 2), Math.round(fy - cf.height + 6));
-    const pl = G.spr.player[3][0]; ctx.drawImage(pl, Math.round(fx - 44), Math.round(fy - pl.height + 4));
+    const pl = G.spr.player[3][0]; G.blit(ctx, pl, Math.round(fx - 44), Math.round(fy - G.sh(pl) + 4));
     // 불티
     for (let i = 0; i < 14; i++) { const ph = (t * 0.35 + i * 0.137) % 1, X = fx + Math.sin(i * 7.1 + t * 1.3) * (6 + ph * 22), Y = fy - 10 - ph * 120; ctx.fillStyle = `rgba(255,${150 + (i % 3) * 30},60,${(1 - ph) * 0.9})`; ctx.fillRect(Math.round(X), Math.round(Y), 1, 1); }
     // 숲 가장자리에서 지켜보는 눈 (가끔 깜빡이고 자리를 바꿈)
@@ -1285,7 +1345,7 @@
     }
     // 아주 가끔: 불빛 끝자락에 그것이 서 있음
     const m = (t % 23) / 23;
-    if (m > 0.62 && m < 0.7) { const s = tScene.mon.stand[0]; ctx.globalAlpha = Math.sin((m - 0.62) / 0.08 * Math.PI) * 0.75; ctx.drawImage(s, Math.round(fx + 128), Math.round(fy - s.height + 4)); ctx.globalAlpha = 1; }
+    if (m > 0.62 && m < 0.7) { const s = tScene.mon.stand[0]; ctx.globalAlpha = Math.sin((m - 0.62) / 0.08 * Math.PI) * 0.75; G.blit(ctx, s, Math.round(fx + 128), Math.round(fy - G.sh(s) + 4)); ctx.globalAlpha = 1; }
     // 화면 잡티
     for (let i = 0; i < 40; i++) { ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.04})`; ctx.fillRect((Math.random() * Wd) | 0, (Math.random() * Hd) | 0, 1, 1); }
   }
@@ -1308,7 +1368,7 @@
   // 화면 크기: 높이는 360픽셀로 두고, 가로는 창 비율에 맞춰 늘려서 창을 꽉 채움 (검은 여백 없음)
   function fit() {
     G.VH = 360; G.VW = Math.round(G.clamp(360 * innerWidth / innerHeight, 480, 960) / 2) * 2;
-    if (canvas.width !== G.VW || canvas.height !== G.VH) { canvas.width = G.VW; canvas.height = G.VH; ctx.imageSmoothingEnabled = false; G.light.resize(); }
+    if (canvas.width !== G.VW * G.SS || canvas.height !== G.VH * G.SS) { canvas.width = G.VW * G.SS; canvas.height = G.VH * G.SS; ctx.imageSmoothingEnabled = false; G.light.resize(); }
     const k = Math.min(innerWidth / G.VW, innerHeight / G.VH); canvas.style.width = Math.round(G.VW * k) + 'px'; canvas.style.height = Math.round(G.VH * k) + 'px';
   }
   // 진짜 전체 화면 (주소창 · 탭까지 숨김): 화면 더블클릭 · 메뉴 버튼 · F11
@@ -1317,7 +1377,7 @@
   canvas.addEventListener('dblclick', () => { if (!holding()) toggleFS(); }); // 물건을 들고 있을 때는 클릭이 놓기라서 전체 화면 전환 안 함
   document.addEventListener('fullscreenchange', fit);
   game.api = { saveGame, start, banner, showStory, fadeIn, fadeOut, panel, closePanel, popup, openMenu, tryMove, freeAt, stepFx };
-  game._step = step; game._render = render; game._inv = openInventory; game._use = use; game._new = (n) => { game.slot = n || 1; newGame2(); }; // 점검용
+  game._step = step; game._render = render; game._inv = openInventory; game._use = use; game._new = (n) => { game.slot = n || 1; newGame2(); }; game._load = loadGame; // 점검용
   addEventListener('resize', fit); fit();
   requestAnimationFrame(frame);
 })();

@@ -20,14 +20,14 @@
   // 괴물 소리: 녹음을 낮게 늘어뜨리고, 겹치고, 살짝 찢어지게 왜곡하고, 긴 울림을 붙임
   // (녹음은 js/sfxdata.js 안에 있어서 파일로 열어도 가공 가능)
   // ---------------------------------------------------------------
-  const MB = {}; let verb = null, verbIn = null, crush = null, mbus = null;
+  const MB = {}; let verb = null, verbIn = null, crush = null, mbus = null, mgate = null; const live = new Set(); let hushT = 0;
   A._mb = MB; // 점검용
   function initMonsterFx() {
     // 숲속 울림: 3.2초 동안 잦아드는 잡음으로 만든 공간
     const len = Math.floor(C.sampleRate * 3.2), ir = C.createBuffer(2, len, C.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); for (let i = 0; i < len; i++) { const u = i / len; d[i] = (Math.random() * 2 - 1) * Math.pow(1 - u, 2.6) * (i < 400 ? i / 400 : 1); } }
     // 여러 겹이 한꺼번에 나도 귀가 찢어지지 않게 괴물 소리 전용 음량 제한
-    mbus = C.createDynamicsCompressor(); mbus.threshold.value = -16; mbus.knee.value = 8; mbus.ratio.value = 6; mbus.attack.value = 0.004; mbus.release.value = 0.25; mbus.connect(master);
+    mbus = C.createDynamicsCompressor(); mbus.threshold.value = -16; mbus.knee.value = 8; mbus.ratio.value = 6; mbus.attack.value = 0.004; mbus.release.value = 0.25; mgate = C.createGain(); mbus.connect(mgate); mgate.connect(master);
     verb = C.createConvolver(); verb.buffer = ir;
     const vf = C.createBiquadFilter(); vf.type = 'lowpass'; vf.frequency.value = 2600;
     const vg = C.createGain(); vg.gain.value = 0.9;
@@ -63,10 +63,12 @@
     const g = C.createGain(); g.gain.value = o.vol; f.connect(g);
     if (C.createStereoPanner) { const p = C.createStereoPanner(); p.pan.value = G.clamp(o.pan || 0, -1, 1); g.connect(p); p.connect(mbus); } else g.connect(mbus);
     if (o.wet) { const w = C.createGain(); w.gain.value = o.vol * o.wet; f.connect(w); w.connect(verbIn); }
+    live.add(src); src.onended = () => live.delete(src);
     src.start(t); return buf.duration / (o.rate || 1);
   }
   // 괴물 소리 재생. 멀수록 먹먹하고 울림이 큼 → 어둠 어딘가에서 들리는 느낌
   function monsterSound(name, v, pan) {
+    if (C && C.currentTime < hushT) return true; // 장면 전환 직후엔 괴물 소리 막음
     if (!verb || !MB[name] || !A.on) return false;
     pan = +pan || 0;
     const far = 1 - v, lp = 9000 - far * 7000, wet = 0.35 + far * 0.9, r = (a, b) => a + Math.random() * (b - a);
@@ -188,6 +190,7 @@
     if (name === 'rummage' && samples.rummage) { playSample('rummage', v * 0.8); setTimeout(() => playSample('rummage', v * 0.55), 220 + Math.random() * 120); return; }
     // 그것이 나를 발견했을 때: 비명 녹음 + 원래의 날카로운 긴장음을 겹침
     if (monsterSound(name, v, pan)) return;
+    if (C.currentTime < hushT && MON_SFX.has(name)) return;
     if (name === 'stinger' && samples.stinger) { playSample('stinger', Math.min(1, v * 1.1)); noise(1.1, 2600, 0.6, 0.35, 'bandpass'); return; }
     if (playSample(name, v)) return;
     switch (name) {
@@ -257,7 +260,7 @@
   const tracks = {}; let musicOK = false;
   for (const k in MUSIC) { const a = new Audio(MUSIC[k]); a.loop = true; a.preload = 'auto'; a.volume = 0; tracks[k] = { a, v: 0 }; }
   A.music = function (want, dt) { // want: 'day' | 'night' | null(조용히)
-    if (!C || !A.on) want = null;
+    if (!C || !A.on || C.currentTime < hushT) want = null; // 장면 전환 중에는 조용히
     for (const k in tracks) {
       const t = tracks[k], goal = k === want ? MVOL[k] : 0;
       t.v += G.clamp(goal - t.v, -dt * 0.12, dt * 0.12); // 약 3~4초에 걸쳐 바뀜
@@ -265,6 +268,26 @@
       else if (!t.a.paused) t.a.pause();
       t.a.volume = G.clamp(t.v * A.vol * A.bgm, 0, 1);
     }
+  };
+  // 장면이 바뀔 때(회상 시작 등): 울리던 괴물 소리 · 잔향 · 배경음악을 서서히 줄여 없앰 (뚝 끊기지 않게)
+  const MON_SFX = new Set(['growl', 'stinger', 'step', 'breath', 'twitch', 'crawl', 'whisper', 'scream', 'bang', 'drag', 'voice']);
+  let fadeTimer = null;
+  A.hush = function (sec, fade) {
+    if (!C) return;
+    const now = C.currentTime; fade = fade == null ? 2.5 : fade;
+    const until = now + fade + (sec == null ? 1.5 : sec), already = hushT > now;
+    hushT = Math.max(hushT, until);
+    const victims = [...live]; live.clear();
+    for (const s of victims) { try { s.stop(now + fade + 0.05); } catch (e) { /* 이미 끝남 */ } } // 줄어든 뒤에 멈춤
+    if (mgate) { const g = mgate.gain; g.cancelScheduledValues(now); g.setValueAtTime(already ? g.value : Math.max(g.value, 0.0001), now); g.linearRampToValueAtTime(0, now + fade); g.setValueAtTime(1, hushT); }
+    // 배경음악도 같은 시간에 걸쳐 줄임
+    const t0 = performance.now(), start = {}; for (const k in tracks) start[k] = tracks[k].v;
+    clearInterval(fadeTimer);
+    fadeTimer = setInterval(() => {
+      const u = Math.min(1, (performance.now() - t0) / (fade * 1000));
+      for (const k in tracks) { const t = tracks[k]; t.v = Math.min(t.v, start[k] * (1 - u)); t.a.volume = G.clamp(t.v * A.vol * A.bgm, 0, 1); if (u >= 1 && !t.a.paused) { t.v = 0; t.a.pause(); } }
+      if (u >= 1) clearInterval(fadeTimer);
+    }, 50);
   };
   A.setWind = function (night) { if (wind) wind.gain.setTargetAtTime(night ? 0.09 : 0.04, C.currentTime, 2); };
 })();
