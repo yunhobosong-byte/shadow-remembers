@@ -21,8 +21,8 @@ G.hash = function (x, y, s) { let h = (s | 0) ^ 0x9e3779b9; h = Math.imul(h ^ (x
 G.clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 G.lerp = (a, b, t) => a + (b - a) * t;
 // 사람 그리기: 가만히 서 있으면 숨 쉼 (4프레임)
-//  1 기본(잠시 머묾) → 2 들이마심: 머리·몸통·팔이 1px 위로, 발·바지 끝은 바닥에 그대로 (허리 1px 늘어남), 손끝 1px 바깥으로
-//  → 3 정점: 2와 같고 머리카락 끝만 1px 옆으로 → 4 내쉼: 기본 자세 (입김)
+//  1 기본(잠시 머묾) → 2 들이마심: 머리·몸통·팔이 1px 위로, 발·바지 끝은 바닥에 그대로 (허리 1px 늘어남)
+//  → 3 정점: 2와 같음 → 4 내쉼: 기본 자세 (입김)
 const BR_HOLD = 2.5, BR_F = 0.225, BR_T = BR_HOLD + BR_F * 3; // 프레임 2·3·4는 0.225초씩, 1은 2.5초 머묾 → 약 3.2초에 한 번
 G.breathT = (seed) => (performance.now() / 1000 + (seed || 0) * BR_T) % BR_T;
 G.breathFrame = (seed) => { const t = G.breathT(seed); return t < BR_HOLD ? 1 : t < BR_HOLD + BR_F ? 2 : t < BR_HOLD + BR_F * 2 ? 3 : 4; };
@@ -33,16 +33,11 @@ G.drawChar = function (ctx, s, x, y, idle, seed, w, h) {
   const f = idle ? G.breathFrame(seed) : 1, SW = s.width, SH = s.height, kx = w / SW, ky = h / SH;
   if (f === 1 || f === 4) ctx.drawImage(s, x, y, w, h);
   else {
-    const sp = Math.round(SH * 0.66), low = SH - sp; // 허리: 이 아래(바지 끝 · 발)는 고정
-    ctx.drawImage(s, 0, sp, SW, low, x, y + sp * ky, w, low * ky);                       // 다리 · 발
-    ctx.drawImage(s, 0, sp - (s.hd || 1), SW, s.hd || 1, x, y + sp * ky - 1, w, 1);       // 늘어난 허리 1px
-    const hair = f === 3 ? Math.round(SH * 0.08) : 0, hi = hair * ky;
-    if (hair) ctx.drawImage(s, 0, 0, SW, hair, x + (Math.floor((seed || 0) * 10) % 2 ? 1 : -1), y - 1, w, hi); // 머리카락 끝 1px 옆으로
-    ctx.drawImage(s, 0, hair, SW, sp - hair, x, y - 1 + hi, w, (sp - hair) * ky);        // 머리 · 몸통 · 팔: 1px 위로
-    // 손끝: 양쪽 가장자리 줄만 1px 바깥으로 (어깨가 들썩이는 느낌)
-    const hy = Math.round(SH * 0.5), hh = Math.round(SH * 0.16), ew = Math.round(SW * 0.2);
-    ctx.drawImage(s, 0, hy, ew, hh, x - 1, y - 1 + hy * ky, ew * kx, hh * ky);
-    ctx.drawImage(s, SW - ew, hy, ew, hh, x + w - ew * kx + 1, y - 1 + hy * ky, ew * kx, hh * ky);
+    const hd = s.hd || 1, sp = Math.round(SH * 0.66 / hd) * hd, low = SH - sp; // 허리 (원본 픽셀 경계에 맞춤 — 반 픽셀로 어긋나 깨져 보이지 않게)
+    const X = Math.round(x), Y = Math.round(y), yy = Math.round(sp * ky);
+    ctx.drawImage(s, 0, sp, SW, low, X, Y + yy, w, low * ky);          // 다리 · 발: 그대로
+    ctx.drawImage(s, 0, sp - hd, SW, hd, X, Y + yy - 1, w, 1);          // 늘어난 허리 1px
+    ctx.drawImage(s, 0, 0, SW, sp, X, Y - 1, w, yy);                    // 머리 · 몸통 · 팔: 1px 위로
   }
   // 입김: 내쉴 때(4) 입 근처에서 흰 점 2~3개가 스르르 올라가며 사라짐
   if (idle && G.cold) {

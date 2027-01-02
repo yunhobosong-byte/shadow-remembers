@@ -273,7 +273,8 @@
   function fadeOut() { const f = $('fade'); f.className = ''; void f.offsetWidth; f.className = 'out'; }
   game.banner = banner;
   function renderLog() {
-    const now = performance.now(), el = $('log'); el.innerHTML = '';
+    const el = $('log'); if (el) { el.innerHTML = ''; el.style.display = 'none'; } return; // 왼쪽 아래 기록 줄은 화면에 띄우지 않음 (기록은 일지에만 남음)
+    const now = performance.now();
     for (const l of game.log.filter((l) => !l.quiet).slice(-4)) { const d = document.createElement('div'); d.textContent = l.text; if (l.kind) d.className = l.kind; d.style.opacity = G.clamp(1 - (now - l.at - 9000) / 3000, 0, 1); el.appendChild(d); }
   }
   game.dropTrace = function (x, y, n) { for (let i = 0; i < n; i++) game.traces.push({ x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 8 }); };
@@ -1251,7 +1252,7 @@
     $('vignette').style.boxShadow = `inset 0 0 ${80 + game.danger * 120}px ${game.danger * 60}px rgba(90,0,0,${game.danger * 0.75})` + (dk ? `, inset 0 0 ${120 + dk * 160}px ${40 + dk * 120}px rgba(8,0,14,${(0.6 + dk * 0.35).toFixed(2)})` : '');
   }
   function drawPlayer(p, camX, camY) {
-    G.cold = game.fac ? G.facility.cold() : game.t >= DUSK + 10 || (!game.memory && W.biome(Math.floor(p.x / TS), Math.floor(p.y / TS)) === 2); // 추운 밤 · 눈밭 · 바깥 밤: 입김
+    G.cold = game.fac ? G.facility.cold() : game.t >= DUSK + 10 && game.t < DAWN + 10; // 추운 밤에만 입김 (낮에는 안 보임) // 추운 밤 · 눈밭 · 바깥 밤: 입김
     const K = G.K, set = game.fac ? G.facility.playerSprite(p.lan.on) : game.memory ? G.memory.playerSprite(p.lan.on) : p.lan.on && p.lan.fuel > 0 ? G.spr.player : G.spr.playerDark, s = set[p.dir][p.f ? 1 + (Math.floor(p.f) % G.spr.WALK_N) : 0];
     const back = p.spearOut && (p.dir === 1 || p.dir === 6 || p.dir === 7) && !game.stabT; // 등을 보일 땐 창이 몸 앞(가려짐)
     if (back) drawSpear(p, camX, camY);
